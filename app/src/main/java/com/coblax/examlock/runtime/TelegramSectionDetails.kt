@@ -29,7 +29,6 @@ import com.coblax.examlock.accessibilityBlockingCauseText
 import com.coblax.examlock.accessibilityBlockingFixText
 import com.coblax.examlock.defaultDpcRuntimeStatus
 import com.coblax.examlock.diagnosticLabel
-import com.coblax.examlock.formatCoordinates
 import com.coblax.examlock.format.formatElapsedDuration
 import com.coblax.examlock.format.formatGeofenceDistance
 import com.coblax.examlock.format.formatLocationFixAge
@@ -45,8 +44,6 @@ import com.coblax.examlock.model.VirtualEnvironmentDiagnostics
 import com.coblax.examlock.readWebViewCompatibilityStatus
 import com.coblax.examlock.resolveExpectedSigningFingerprints
 import com.coblax.examlock.ui.geofence.effectiveCircleCenters
-import com.coblax.examlock.ui.geofence.summarizeCircleCenters
-import com.coblax.examlock.ui.geofence.summarizePolygonVertices
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -323,8 +320,6 @@ private fun StringBuilder.appendNetworkDetails(
         appendLine("Not roaming: ${yesNoUnknown(diagnostics.notRoaming)}")
         appendLine("Interface: ${diagnostics.interfaceName.ifBlank { "-" }}")
         diagnostics.wifi?.let { wifi ->
-            appendLine("WiFi SSID: ${wifi.ssid.ifBlank { "-" }}")
-            appendLine("WiFi BSSID: ${wifi.bssid.ifBlank { "-" }}")
             appendLine("WiFi RSSI: ${wifi.rssiDbm?.let { "$it dBm" } ?: "-"}")
             appendLine("WiFi signal level: ${wifi.signalLevel?.toString() ?: "-"}")
             appendLine("WiFi link speed: ${wifi.linkSpeedMbps?.let { "$it Mbps" } ?: "-"}")
@@ -367,7 +362,7 @@ private fun StringBuilder.appendNetworkDetails(
     }
     appendLine("Last network change at: ${lastNetworkChangeAt?.ifBlank { "-" } ?: "-"}")
     appendLine("Last network change source: ${lastNetworkChangeSource?.ifBlank { "-" } ?: "-"}")
-    appendLine("Last connected network: ${lastConnectedNetworkLabel?.ifBlank { "-" } ?: "-"}")
+    appendLine("Last connected network: ${redactTelegramContextText(lastConnectedNetworkLabel)}")
     if (timelinePreview.isNotEmpty()) {
         appendLine("[RECENT NETWORK CHANGES]")
         timelinePreview.forEach { entry ->
@@ -375,7 +370,7 @@ private fun StringBuilder.appendNetworkDetails(
                 "- ${entry.timestamp} | source=${entry.source.ifBlank { "-" }} | " +
                     "transport=${entry.transportLabel.ifBlank { "-" }} | " +
                     "connected=${yesNo(entry.connected)} | validated=${yesNo(entry.validated)} | " +
-                    "captive=${yesNo(entry.captivePortal)} | ${entry.summary.ifBlank { "-" }}"
+                    "captive=${yesNo(entry.captivePortal)} | ${redactTelegramContextText(entry.summary)}"
             )
         }
     }
@@ -400,7 +395,7 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                 }
                 DiagnosticSection.Bluetooth -> {
                     appendLine("[BLUETOOTH]")
-                    appendLine("Bluetooth permission: ${if (bluetoothPermissionGranted) "Sudah" else "Belum"}")
+                    appendLine("Bluetooth status readable: ${if (bluetoothPermissionGranted) "Ya" else "Tidak"}")
                     appendLine("Bluetooth aktif: ${if (bluetoothEnabled) "Ya" else "Tidak"}")
                     appendLine("Bluetooth adapter state: $bluetoothAdapterState")
                     appendLine(
@@ -546,7 +541,7 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     )
                     appendLine("Last overlay trigger: ${overlayRiskResult.lastTrigger?.ifBlank { "-" } ?: "-"}")
                     appendLine("Last overlay timestamp: ${overlayRiskResult.lastDetectedAt?.ifBlank { "-" } ?: "-"}")
-                    appendLine("Last overlay context: ${overlayRiskResult.lastContext?.ifBlank { "-" } ?: "-"}")
+                    appendLine("Last overlay context: ${redactTelegramContextText(overlayRiskResult.lastContext)}")
                     appendLine("Accessibility service active: ${if (accessibilityServiceEnabled) "Ya" else "Tidak"}")
                     appendLine("DPC mode: ${dpcRuntimeStatus.enrollmentLabel()}")
                     appendLine("DPC device owner: ${if (dpcRuntimeStatus.deviceOwner) "Ya" else "Tidak"}")
@@ -599,40 +594,14 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                         }"
                     )
                     appendLine(
-                        "Polygon vertices: ${
-                            summarizePolygonVertices(geofenceRuntimeStatus.evaluation.config?.vertices.orEmpty())
-                        }"
-                    )
-                    appendLine(
                         "Circle center count: ${
                             effectiveCircleCenters(geofenceRuntimeStatus.evaluation.config).size
-                        }"
-                    )
-                    appendLine(
-                        "Circle centers: ${
-                            summarizeCircleCenters(effectiveCircleCenters(geofenceRuntimeStatus.evaluation.config))
-                        }"
-                    )
-                    appendLine(
-                        "Closest / primary center: ${
-                            geofenceRuntimeStatus.evaluation.closestCircleCenter?.let {
-                                formatCoordinates(it.latitude, it.longitude)
-                            } ?: geofenceRuntimeStatus.evaluation.config?.let {
-                                formatCoordinates(it.centerLat, it.centerLng)
-                            } ?: "-"
                         }"
                     )
                     appendLine(
                         "Shared radius meters: ${
                             geofenceRuntimeStatus.evaluation.config?.radiusMeters?.let {
                                 String.format(Locale.US, "%.1f", it)
-                            } ?: "-"
-                        }"
-                    )
-                    appendLine(
-                        "Current coordinates: ${
-                            geofenceRuntimeStatus.evaluation.locationSnapshot?.let {
-                                formatCoordinates(it.latitude, it.longitude)
                             } ?: "-"
                         }"
                     )
@@ -668,7 +637,7 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     appendLine("Geofence violations: ${geofenceRuntimeStatus.violationCount}")
                     appendLine("Last geofence trigger: ${geofenceRuntimeStatus.lastTrigger?.ifBlank { "-" } ?: "-"}")
                     appendLine("Last geofence timestamp: ${geofenceRuntimeStatus.lastDetectedAt?.ifBlank { "-" } ?: "-"}")
-                    appendLine("Last geofence context: ${geofenceRuntimeStatus.lastContext?.ifBlank { "-" } ?: "-"}")
+                    appendLine("Last geofence context: ${redactTelegramContextText(geofenceRuntimeStatus.lastContext)}")
                 }
                 DiagnosticSection.FakeLocation -> {
                     appendLine("[ANTI-FAKE-LOCATION]")
@@ -732,7 +701,7 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     appendLine("Fake-location violations: ${fakeLocationRuntimeStatus.violationCount}")
                     appendLine("Last fake-location trigger: ${fakeLocationRuntimeStatus.lastTrigger?.ifBlank { "-" } ?: "-"}")
                     appendLine("Last fake-location timestamp: ${fakeLocationRuntimeStatus.lastDetectedAt?.ifBlank { "-" } ?: "-"}")
-                    appendLine("Last fake-location context: ${fakeLocationRuntimeStatus.lastContext?.ifBlank { "-" } ?: "-"}")
+                    appendLine("Last fake-location context: ${redactTelegramContextText(fakeLocationRuntimeStatus.lastContext)}")
                 }
                 DiagnosticSection.AppSwitch -> {
                     appendLine("[APP SWITCH]")
@@ -811,7 +780,7 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     )
                     appendLine("Last App Switch trigger: ${appSwitchStatus.lastTrigger?.ifBlank { "-" } ?: "-"}")
                     appendLine("Last App Switch timestamp: ${appSwitchStatus.lastDetectedAt?.ifBlank { "-" } ?: "-"}")
-                    appendLine("Last App Switch context: ${appSwitchStatus.lastContext?.ifBlank { "-" } ?: "-"}")
+                    appendLine("Last App Switch context: ${redactTelegramContextText(appSwitchStatus.lastContext)}")
                 }
                 DiagnosticSection.DeveloperAdb -> {
                     appendLine("[DEVELOPER MODE / ADB]")
@@ -917,29 +886,29 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     appendLine("[CLIPBOARD]")
                     appendLine("Clipboard currently has data: ${if (clipboardDiagnostics.hasData) "Ya" else "Tidak"}")
                     appendLine("Primary clip item count: ${clipboardDiagnostics.itemCount}")
-                    appendLine("Last clipboard signature: ${clipboardSignature.ifBlank { "-" }}")
+                    appendLine("Last clipboard signature: ${redactClipboardSignatureForTelegram(clipboardSignature)}")
                     appendLine(
                         "Current clipboard semantic signature: ${
-                            clipboardDiagnostics.currentSemanticSignature.ifBlank { "-" }
+                            redactClipboardSignatureForTelegram(clipboardDiagnostics.currentSemanticSignature)
                         }"
                     )
                     appendLine(
                         "Last clipboard observed signature: ${
-                            clipboardRuntimeStatus.lastObservedSignature?.ifBlank { "-" } ?: "-"
+                            redactClipboardSignatureForTelegram(clipboardRuntimeStatus.lastObservedSignature)
                         }"
                     )
                     appendLine(
                         "Baseline semantic signature: ${
-                            clipboardRuntimeStatus.baselineSemanticSignature?.ifBlank { "-" } ?: "-"
+                            redactClipboardSignatureForTelegram(clipboardRuntimeStatus.baselineSemanticSignature)
                         }"
                     )
                     appendLine(
                         "Detected semantic signature: ${
-                            clipboardRuntimeStatus.detectedSemanticSignature?.ifBlank { "-" } ?: "-"
+                            redactClipboardSignatureForTelegram(clipboardRuntimeStatus.detectedSemanticSignature)
                         }"
                     )
                     appendLine("Clipboard violation count: $clipboardViolationCount")
-                    appendLine("Last clipboard change detected: $lastClipboardChangeEvent")
+                    appendLine("Last clipboard change detected: ${redactTelegramContextText(lastClipboardChangeEvent)}")
                     appendLine(
                         "Last clipboard observed at: ${
                             clipboardRuntimeStatus.lastObservedAt?.ifBlank { "-" } ?: "-"

@@ -33,13 +33,11 @@ class ExamProctorInfoTest {
     }
 
     @Test
-    fun rowsInIndonesianCarryTimeStatusAndVersion() {
+    fun rowsInIndonesianCarryTimeAndStatus() {
         val rows = buildExamProctorInfoRows(
             state = state(participantName = "Siti Aminah (12345)", participantGroup = "XII IPA 1 · R07"),
             language = UiLanguage.Indonesian,
-            clockText = "09:42:10",
-            deviceText = "Samsung SM-A105F · Android 11",
-            appVersionText = "3.3.8 (380)"
+            clockText = "09:42:10"
         ).associateBy { it.label }
 
         assertEquals("09:42:10", rows.getValue("Jam").value)
@@ -52,8 +50,6 @@ class ExamProctorInfoTest {
         assertEquals("Aman", rows.getValue("Keamanan").value)
         assertEquals("15%", rows.getValue("Baterai").value)
         assertEquals(UiStatusTone.Danger, rows.getValue("Baterai").tone)
-        assertEquals("Samsung SM-A105F · Android 11", rows.getValue("HP").value)
-        assertEquals("3.3.8 (380)", rows.getValue("CBX Lock").value)
     }
 
     @Test
@@ -66,9 +62,7 @@ class ExamProctorInfoTest {
                 battery = ExamBatteryStatus(levelPercent = 64, isCharging = true)
             ),
             language = UiLanguage.English,
-            clockText = "-",
-            deviceText = "-",
-            appVersionText = "-"
+            clockText = "-"
         ).associateBy { it.label }
 
         assertEquals("Not read from the exam site yet", rows.getValue("Participant").value)
@@ -85,9 +79,7 @@ class ExamProctorInfoTest {
         val rows = buildExamProctorInfoRows(
             state = state(),
             language = UiLanguage.Indonesian,
-            clockText = "-",
-            deviceText = "-",
-            appVersionText = "-"
+            clockText = "-"
         )
         rows.forEach { row -> assertFalse(row.value, row.value.contains("sekolah.sch.id")) }
     }
@@ -137,8 +129,6 @@ class ExamProctorInfoTest {
             state = state(participantName = "dari storage"),
             language = UiLanguage.Indonesian,
             clockText = "-",
-            deviceText = "-",
-            appVersionText = "-",
             site = site
         ).associateBy { it.label }
 
@@ -162,8 +152,6 @@ class ExamProctorInfoTest {
             state = state(),
             language = UiLanguage.Indonesian,
             clockText = "-",
-            deviceText = "-",
-            appVersionText = "-",
             site = site
         ).associateBy { it.label }
 

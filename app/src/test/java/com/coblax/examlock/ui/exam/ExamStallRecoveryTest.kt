@@ -174,6 +174,60 @@ class ExamStallRecoveryTest {
         )
     }
 
+    /**
+     * The Vivo field case: a stale webview_zygote after a WebView update, so no script in
+     * the page ever answers. Only then is the student told to restart the phone, and the
+     * old "no need to restart the phone" is never said.
+     */
+    @Test
+    fun aSilentPageAfterAWebViewUpdateAsksForAPhoneRestart() {
+        assertTrue(stallNeedsPhoneRestart(probe = null, webViewUpdatedSinceBoot = true))
+        assertTrue(stallNeedsPhoneRestart(probe = "null", webViewUpdatedSinceBoot = true))
+        // The page answered: whatever hung, the phone's browser is alive.
+        val answered = JSONObject.quote("{\"ready\":\"loading\",\"resources\":1,\"finished\":0,\"pending\":[],\"pendingCount\":0}")
+        assertFalse(stallNeedsPhoneRestart(probe = answered, webViewUpdatedSinceBoot = true))
+        assertFalse(stallNeedsPhoneRestart(probe = null, webViewUpdatedSinceBoot = false))
+        assertFalse(stallNeedsPhoneRestart(probe = null, webViewUpdatedSinceBoot = null))
+
+        val message = examStallErrorDescription(consecutiveStalls = 1, stallSeconds = 60, phoneRestartNeeded = true)
+        assertTrue(message, message.contains("tahan tombol daya"))
+        assertTrue(message, message.contains("Mematikan layar saja tidak cukup"))
+        assertFalse(message, message.contains("Tidak perlu restart HP"))
+        assertTrue(message, message.endsWith("(STALL: 1)"))
+        assertTrue(examStallMessage(2, 60).contains("Tidak perlu restart HP"))
+    }
+
+    @Test
+    fun theWebViewUpdateReadingIsLoggedAndShownOnlyWhenItMatters() {
+        val updated = ExamStallPageEvidence(probeError = "no_result", webViewUpdatedSinceBoot = true)
+        val line = formatExamStallEvidence(1, updated, ExamStallNetworkEvidence())
+        assertTrue(line, line.contains(" | page_probe=no_result | webview_updated_after_boot=yes | transport=-"))
+        assertFalse(formatExamStallEvidence(1, ExamStallPageEvidence(), ExamStallNetworkEvidence()).contains("webview_updated"))
+
+        fun summary(page: ExamStallPageEvidence) = buildExamStallSummaryLines(
+            ExamStallReport(1, 0L, "cbt.test", page, ExamStallNetworkEvidence()),
+            com.coblax.examlock.model.UiLanguage.Indonesian,
+            "08:00:00"
+        )
+        assertEquals("Browser HP (WebView): diperbarui sejak HP terakhir dinyalakan", summary(updated).last())
+        assertFalse(summary(updated.copy(webViewUpdatedSinceBoot = false)).any { it.startsWith("Browser HP") })
+    }
+
+    @Test
+    fun aStallTheScreenCheckCaughtSaysSoAndWhatTheWebViewLookedLike() {
+        val trigger = examStuckPageTrigger(progressPercent = 10, watchdogPending = false, pageCommitted = false)
+        assertEquals("trigger=screen_check progress=10% watchdog=none committed=no", trigger)
+        assertEquals(
+            "trigger=screen_check progress=100% watchdog=pending committed=yes",
+            examStuckPageTrigger(progressPercent = 140, watchdogPending = true, pageCommitted = true)
+        )
+
+        val line = formatExamStallEvidence(1, ExamStallPageEvidence(probeError = "no_result", trigger = trigger), ExamStallNetworkEvidence())
+        assertTrue(line, line.startsWith("attempt=1 | $trigger | page_probe=no_result | transport=-"))
+        // The watchdog's own stalls read as before.
+        assertTrue(formatExamStallEvidence(1, ExamStallPageEvidence(), ExamStallNetworkEvidence()).startsWith("attempt=1 | ready=-"))
+    }
+
     @Test
     fun evidenceLineSaysWhenThePageCouldNotBeProbed() {
         val line = formatExamStallEvidence(1, ExamStallPageEvidence(probeError = "evaluate_failed"), ExamStallNetworkEvidence())

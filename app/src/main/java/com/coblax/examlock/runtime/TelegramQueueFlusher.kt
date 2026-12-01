@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
+import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -58,6 +59,13 @@ internal class TelegramQueueFlusher(
     }
 
     private suspend fun flushQueue() {
+        val revision = TelegramDiagnosticsConsentStore.currentRevision
+        val canSend = {
+            TelegramDiagnosticsConsentStore.currentRevision == revision &&
+                TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) &&
+                TelegramDiagnosticsConsentStore.isConsentGranted(context)
+        }
+        if (!canSend()) return
         val pending = queue.peek(queue.size())
         if (pending.isEmpty()) return
 
@@ -66,7 +74,7 @@ internal class TelegramQueueFlusher(
         for (entry in pending) {
             rateLimiter.acquire()
 
-            val result = retryExecutor.execute(entry.token, entry.chatId, entry.message)
+            val result = retryExecutor.execute(entry.token, entry.chatId, entry.message, canSend)
             if (result.isSuccess) {
                 queue.remove(entry.id)
             } else {

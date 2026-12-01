@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebViewCompatibilityTest {
+    /** The Vivo field case: WebView updated last night, phone up for 43 days. */
+    @Test
+    fun aWebViewUpdatedAfterThePhoneStartedIsReportedSo() {
+        val day = 24 * 60 * 60_000L
+        val now = 1_796_000_000_000L
+        val upFor43Days = 43 * day
+        assertEquals(true, wasUpdatedSinceBoot(lastUpdateTimeMs = now - day / 2, nowMs = now, elapsedRealtimeMs = upFor43Days))
+        // After a real restart the same update is older than the boot.
+        assertEquals(false, wasUpdatedSinceBoot(lastUpdateTimeMs = now - day / 2, nowMs = now, elapsedRealtimeMs = 3 * 60_000L))
+        assertNull(wasUpdatedSinceBoot(lastUpdateTimeMs = 0L, nowMs = now, elapsedRealtimeMs = upFor43Days))
+    }
+
     @Test
     fun missingProviderIsUnavailableAndHasQuickFix() {
         val status = resolveWebViewCompatibilityStatus(

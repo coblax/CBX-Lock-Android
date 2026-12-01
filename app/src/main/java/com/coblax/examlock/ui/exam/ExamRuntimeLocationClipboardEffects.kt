@@ -1,17 +1,15 @@
 package com.coblax.examlock.ui.exam
 
-import android.bluetooth.BluetoothAdapter
-import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.database.ContentObserver
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.core.content.ContextCompat
 import com.coblax.examlock.ClipboardBypassState
 import com.coblax.examlock.ClipboardChangeDecision
 import com.coblax.examlock.ClipboardSnapshot
@@ -218,43 +216,43 @@ internal fun RuntimeLocationAndClipboardEffects(
         }
     }
 
-    DisposableEffect(context, examSessionStarted, securityUiState.bluetoothPermissionGranted.value, bypassBluetooth) {
-        if (!examSessionStarted || !securityUiState.bluetoothPermissionGranted.value || bypassBluetooth) {
+    fun refreshObservedBluetooth() {
+        val wasEnabled = securityUiState.bluetoothEnabled.value
+        val enabledNow = isBluetoothEnabledForExam(context)
+        securityUiState.bluetoothEnabled.value = enabledNow
+        if (examSessionStarted && !bypassBluetooth && enabledNow && !wasEnabled) {
+            securityUiState.bluetoothViolationCount.intValue += 1
+            securityUiState.showBluetoothViolationDialog.value = true
+            examAlarmController.start()
+        }
+    }
+
+    // Observe the on/off setting without requesting access to nearby devices.
+    DisposableEffect(context, examSessionStarted, bypassBluetooth) {
+        if (!examSessionStarted || bypassBluetooth) {
             securityUiState.bluetoothEnabled.value = isBluetoothEnabledForExam(context)
             onDispose { }
         } else {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) {
-                        return
-                    }
-
-                    val state = intent.getIntExtra(
-                        BluetoothAdapter.EXTRA_STATE,
-                        BluetoothAdapter.ERROR
-                    )
-                    val enabledNow =
-                        state == BluetoothAdapter.STATE_ON ||
-                            state == BluetoothAdapter.STATE_TURNING_ON
-
-                    securityUiState.bluetoothEnabled.value = enabledNow
-
-                    if (enabledNow) {
-                        securityUiState.bluetoothViolationCount.intValue += 1
-                        securityUiState.showBluetoothViolationDialog.value = true
-                        examAlarmController.start()
-                    }
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    refreshObservedBluetooth()
                 }
             }
-            val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
-            ContextCompat.registerReceiver(
-                context,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
+            runCatching {
+                context.contentResolver.registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.BLUETOOTH_ON), false, observer
+                )
+            }
             onDispose {
-                runCatching { context.unregisterReceiver(receiver) }
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+    LaunchedEffect(context, examSessionStarted, bypassBluetooth) {
+        if (examSessionStarted && !bypassBluetooth) {
+            while (true) {
+                delay(1_000)
+                refreshObservedBluetooth()
             }
         }
     }

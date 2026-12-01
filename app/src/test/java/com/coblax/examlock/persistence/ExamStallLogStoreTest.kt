@@ -44,6 +44,18 @@ class ExamStallLogStoreTest {
     }
 
     @Test
+    fun theScreenCheckTriggerIsKept() {
+        val caught = report.copy(
+            page = report.page.copy(
+                trigger = "trigger=screen_check progress=10% watchdog=none committed=no",
+                webViewUpdatedSinceBoot = true
+            )
+        )
+        val entries = listOf(ExamStallLogEntry(ExamStallLogKind.Stall, caught.wallClockMs, report = caught))
+        assertEquals(entries, decodeExamStallLog(encodeExamStallLog(entries)))
+    }
+
+    @Test
     fun aProbeThatFailedIsKeptAsSuch() {
         val failed = report.copy(page = ExamStallPageEvidence(probeError = "no_result"))
         val entry = ExamStallLogEntry(ExamStallLogKind.Stall, 1L, report = failed)

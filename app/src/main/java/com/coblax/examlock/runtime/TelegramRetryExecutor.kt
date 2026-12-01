@@ -15,10 +15,16 @@ internal class TelegramRetryExecutor(
     private val multiplier: Double = TelegramRetryMultiplier,
     private val jitterFraction: Double = TelegramRetryJitterFraction
 ) {
-    suspend fun execute(token: String, chatId: String, message: String): Result<Unit> {
+    suspend fun execute(
+        token: String,
+        chatId: String,
+        message: String,
+        canSend: () -> Boolean = { true }
+    ): Result<Unit> {
         var lastException: Exception? = null
 
         for (attempt in 1..maxAttempts) {
+            if (!canSend()) return Result.failure(IllegalStateException("Reporting authorization expired."))
             try {
                 sendTelegramTextMessage(token, chatId, message)
                 return Result.success(Unit)

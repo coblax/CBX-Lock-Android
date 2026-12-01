@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -66,6 +67,17 @@ class SecretAdminScreenUiTest {
                 .performClick()
             composeRule.runOnIdle { assertEquals(target.name, tab) }
         }
+    }
+
+    @Test
+    fun securityHealthRowsHaveVisibleGaps() {
+        tab = SecretAdminTab.Security.name
+        show()
+
+        val rows = listOf("IntegrityGuard", "Reverse engineering", "Device time").map { label ->
+            composeRule.onNodeWithText(label).assertIsDisplayed().getUnclippedBoundsInRoot()
+        }
+        assertTrue(rows.zipWithNext().all { (above, below) -> below.top - above.bottom >= 6.dp })
     }
 
     /** The retired Location tab (a saved name from an older version) opens Setup. */

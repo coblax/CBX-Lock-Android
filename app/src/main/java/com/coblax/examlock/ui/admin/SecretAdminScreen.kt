@@ -1059,13 +1059,15 @@ internal fun SecretAdminScreen(
             title = tr("Send diagnostics?", "Kirim diagnostik?"),
             message = localized(
                 uiLanguage,
-                "Send diagnostics for $sectionLabel to Telegram?",
-                "Kirim diagnostik $sectionLabel ke Telegram?"
+                "Send $sectionLabel diagnostics (device model & OS, exam security status, relevant security package indicators, one-way clipboard hash without clipboard text, and exam-area distance without GPS coordinates or Wi-Fi SSID/BSSID) to the school's proctor channel via Telegram?",
+                "Kirim diagnostik $sectionLabel (tipe perangkat & OS, status keamanan ujian, indikator paket keamanan terkait, hash satu arah clipboard tanpa isi teks clipboard, serta jarak area ujian tanpa koordinat GPS maupun Wi-Fi SSID/BSSID) ke kanal pengawas sekolah melalui Telegram?"
             ),
             primaryAction = AppAlertAction(
-                label = tr("Send", "Kirim"),
+                label = tr("Agree & send", "Setuju & kirim"),
                 onClick = {
                     pendingSecurityHealthReport = false
+                    com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.grantManualConsent(context)
+                    com.coblax.examlock.runtime.TelegramMessageQueueHolder.initialize(context)
                     coroutineScope.launch { sendSecurityHealthReport() }
                 }
             ),
@@ -1075,8 +1077,7 @@ internal fun SecretAdminScreen(
                     onClick = { pendingSecurityHealthReport = false }
                 )
             ),
-            dismissible = true,
-            onDismissRequest = { pendingSecurityHealthReport = false }
+            dismissible = false
         )
     }
 
@@ -1265,6 +1266,7 @@ private fun SecretAdminSecurityTab(
     val tokens = ScopedUiTokens.current
     SecretAdminSection(
         title = tr("Security health", "Kesehatan keamanan"),
+        cornerRadius = tokens.radiusSmall,
         trailing = {
             Box(
                 modifier = Modifier.size(tokens.touchTarget),
@@ -1288,7 +1290,7 @@ private fun SecretAdminSecurityTab(
             }
         }
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SecretAdminInfoRow(
                 label = "IntegrityGuard",
                 value = integritySummary,
@@ -1324,7 +1326,7 @@ private fun SecretAdminSecurityTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = tokens.touchTarget),
-                shape = RoundedCornerShape(tokens.radiusMedium),
+                shape = RoundedCornerShape(tokens.radiusSmall),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.current.brandText),
                 border = BorderStroke(1.dp, AppColors.current.outline)
             ) {
@@ -1362,8 +1364,8 @@ private fun SecretAdminSecurityTab(
             title = tr("Telegram diagnostics", "Diagnostik Telegram"),
             description = if (BuildConfig.REMOTE_DIAGNOSTICS_ENABLED) {
                 tr(
-                    "When off, every \"Send to Telegram\" button is hidden.",
-                    "Jika mati, semua tombol \"Kirim ke Telegram\" disembunyikan."
+                    "Controls manual \"Send to Telegram\" buttons. Exam violation audit reports during an active exam still run after student disclosure & consent.",
+                    "Mengatur tombol manual \"Kirim ke Telegram\". Laporan audit pelanggaran saat sesi ujian aktif tetap berjalan setelah pemberitahuan & persetujuan siswa."
                 )
             } else {
                 tr(
@@ -1374,5 +1376,8 @@ private fun SecretAdminSecurityTab(
             checked = draft.telegramDiagnosticsEnabled,
             onCheckedChange = { onDraftChange(draft.copy(telegramDiagnosticsEnabled = it)) }
         )
+    }
+    SecretAdminSection(title = tr("Telegram destination", "Tujuan Telegram"), cornerRadius = tokens.radiusSmall) {
+        TelegramDestinationEditor()
     }
 }

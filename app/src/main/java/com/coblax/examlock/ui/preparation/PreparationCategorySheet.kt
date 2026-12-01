@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -186,7 +187,9 @@ internal fun PreparationCategorySheetContent(
                 Text(
                     text = status.category.description(uiLanguage),
                     color = AppColors.current.textSecondary,
-                    style = AppTextStyles.diagnostic
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             IconButton(
@@ -263,7 +266,9 @@ internal fun PreparationCategorySheetContent(
                         "Ketuk ikon Telegram pada item untuk mengirim diagnostiknya."
                     ),
                     color = AppColors.current.textSecondary,
-                    style = AppTextStyles.diagnostic.copy(fontWeight = FontWeight.Normal)
+                    style = AppTextStyles.diagnostic.copy(fontWeight = FontWeight.Normal),
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             technicalDetails()

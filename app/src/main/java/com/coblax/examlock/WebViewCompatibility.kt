@@ -1,6 +1,7 @@
 package com.coblax.examlock
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.webkit.WebViewCompat
 
 private const val LikelyOldWebViewMajorVersion = 90
@@ -103,6 +104,26 @@ internal data class WebViewCompatibilityStatus(
             " | source=$providerSource"
     }
 }
+
+/**
+ * True when the WebView in use was installed or updated after the phone last started.
+ *
+ * Seen on a Vivo on Android 15: after a WebView auto-update the system's webview_zygote
+ * kept the old, deleted APK and crashed on every page ("Failed open(.../base.apk)"), for
+ * every app, until the phone was restarted. The exam page never arrived, no script in it
+ * answered, and clearing app data or restarting the app could not help. Together with a
+ * page whose scripts never answer, this says: restart the phone. Null when unreadable.
+ */
+internal fun isWebViewUpdatedSinceBoot(context: Context): Boolean? {
+    val current = runCatching { WebViewCompat.getCurrentWebViewPackage(context) }.getOrNull() ?: return null
+    val lastUpdate = current.lastUpdateTime.takeIf { it > 0L }
+        ?: runCatching { context.packageManager.getPackageInfo(current.packageName, 0).lastUpdateTime }.getOrNull()
+        ?: return null
+    return wasUpdatedSinceBoot(lastUpdate, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+}
+
+internal fun wasUpdatedSinceBoot(lastUpdateTimeMs: Long, nowMs: Long, elapsedRealtimeMs: Long): Boolean? =
+    if (lastUpdateTimeMs <= 0L) null else lastUpdateTimeMs > nowMs - elapsedRealtimeMs
 
 internal fun readWebViewCompatibilityStatus(context: Context): WebViewCompatibilityStatus {
     val packageInfo = runCatching { WebViewCompat.getCurrentWebViewPackage(context) }

@@ -137,7 +137,9 @@ internal fun AdminReadinessSummaryCard(
         Text(
             text = detail,
             color = AppColors.current.textSecondary,
-            style = AppTextStyles.diagnostic
+            style = AppTextStyles.diagnostic,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
         Column {
             SecretAdminInfoRow(label = "WebView", value = webViewLabel)
@@ -227,7 +229,9 @@ internal fun AdminAdvancedDiagnosticsCard(
                     "Provider WebView, hasil field test, dan checklist setup vendor. Untuk troubleshooting."
                 ),
                 color = AppColors.current.textSecondary,
-                style = AppTextStyles.diagnostic
+                style = AppTextStyles.diagnostic,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
             return@SecretAdminSection
         }
@@ -284,7 +288,9 @@ internal fun AdminAdvancedDiagnosticsCard(
                 Text(
                     text = item.detail,
                     color = AppColors.current.textSecondary,
-                    style = AppTextStyles.diagnostic
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -380,7 +386,9 @@ private fun FieldReadinessReportCard(
             ),
             color = AppColors.current.textSecondary,
             fontSize = 12.sp,
-            lineHeight = 16.sp
+            lineHeight = 16.sp,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
         return
     }

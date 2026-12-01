@@ -362,7 +362,9 @@ internal fun PreparationStatusCard(
             Text(
                 text = message,
                 color = AppColors.current.textPrimary,
-                style = AppTextStyles.bodyCompact
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
         }
         Row(
@@ -403,7 +405,9 @@ internal fun PreparationStatusCard(
                 Text(
                     text = bypassNote,
                     color = AppColors.current.textSecondary,
-                    style = AppTextStyles.diagnostic
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -466,7 +470,9 @@ internal fun PreparationIssueRow(
                 Text(
                     text = message,
                     color = AppColors.current.textSecondary,
-                    style = AppTextStyles.diagnostic
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -618,7 +624,9 @@ private fun PreparationInfoNote(text: String) {
         Text(
             text = text,
             color = AppColors.current.textPrimary,
-            style = AppTextStyles.diagnostic
+            style = AppTextStyles.diagnostic,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -915,7 +923,7 @@ internal fun PreparationStartBar(
                         .testTag(PreparationUiTestTags.StartHint),
                     color = colors.textSecondary,
                     style = AppTextStyles.diagnostic,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Justify
                 )
             }
             Button(

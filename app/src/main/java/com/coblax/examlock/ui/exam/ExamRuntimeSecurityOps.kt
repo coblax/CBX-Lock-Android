@@ -123,11 +123,7 @@ internal fun refreshExamRuntimeBluetoothSecurity(
     callbacks: ExamRuntimeBluetoothSecurityCallbacks
 ) {
     val bluetoothPermissionGranted = hasBluetoothExamPermission(context)
-    val enabledNow = if (bluetoothPermissionGranted) {
-        isBluetoothEnabledForExam(context)
-    } else {
-        false
-    }
+    val enabledNow = isBluetoothEnabledForExam(context)
 
     if (!bypassBluetooth && triggerViolation && examSessionStarted && enabledNow) {
         callbacks.recordAction(

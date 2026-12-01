@@ -31,10 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -164,12 +166,11 @@ internal fun StatusBadge(
     tone: UiStatusTone,
     modifier: Modifier = Modifier,
     icon: UiStatusIcon = defaultUiStatusIcon(tone),
-    semanticLabel: String = label
+    semanticLabel: String = label,
+    shape: Shape = RoundedCornerShape(ScopedUiTokens.current.radiusPill)
 ) {
     val visual = resolveUiStatusVisual(tone = tone, label = label, icon = icon)
     val tokens = ScopedUiTokens.current
-    val shape = RoundedCornerShape(tokens.radiusPill)
-
     Row(
         modifier = modifier
             .semantics(mergeDescendants = true) {
@@ -274,7 +275,9 @@ internal fun StatusBanner(
             Text(
                 text = message,
                 color = AppColors.current.textPrimary,
-                style = AppTextStyles.bodyCompact
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
             if (actionLabel != null && onAction != null) {
                 TextButton(
@@ -350,13 +353,17 @@ internal fun StatusSummaryCard(
         Text(
             text = message,
             color = AppColors.current.textPrimary,
-            style = AppTextStyles.body
+            style = AppTextStyles.body,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
         if (supportingText != null) {
             Text(
                 text = supportingText,
                 color = AppColors.current.textSecondary,
-                style = AppTextStyles.bodyCompact
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
         }
         if (actionLabel != null && onAction != null) {

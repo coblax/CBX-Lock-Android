@@ -173,6 +173,16 @@ internal class ExamRuntimeMonitoringOps(
 
         adminUiState.lastAlarmAcknowledgeDedupKey.value = dedupeKey
         adminUiState.lastAlarmAcknowledgeAtElapsedMs.longValue = nowElapsedMs
+        if (!com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) ||
+            !com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.isAuditConsentGranted(context)
+        ) {
+            callbacks.recordAction(
+                "ALARM_ACKNOWLEDGED",
+                buildAlarmAckEventDetails(payload = alarmPayload, result = "local_only"),
+                DiagnosticEventLevel.INFO
+            )
+            return
+        }
         callbacks.recordAction(
             "ALARM_ACKNOWLEDGED",
             buildAlarmAckEventDetails(payload = alarmPayload, result = "queued"),
@@ -180,7 +190,7 @@ internal class ExamRuntimeMonitoringOps(
         )
 
         coroutineScope.launch(launchExceptionHandler) {
-            sendTelegramAlarmAcknowledge(alarmPayload)
+            sendTelegramAlarmAcknowledge(context, alarmPayload)
                 .onSuccess {
                     callbacks.recordAction(
                         "ALARM_ACK_TG_SENT",

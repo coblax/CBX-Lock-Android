@@ -8,7 +8,7 @@ Aplikasi ini menjaga fungsi utama ujian tetap sederhana untuk siswa: scan QR ata
 
 - App label: `CBX Lock`
 - Package: `com.coblax.examlock`
-- Version: `3.3.12 (384)`
+- Version: `3.3.19 (391)`
 - Minimum Android: API 24 (Android 7.0)
 - Target Android: API 36
 - Diuji di emulator Android 7.0, 9, 11, dan 16
@@ -25,6 +25,9 @@ Aplikasi ini menjaga fungsi utama ujian tetap sederhana untuk siswa: scan QR ata
 - Ujian tetap terbuka selama servernya online, juga bila sertifikat HTTPS-nya bermasalah atau situsnya `http`; siswa diberi peringatan dan admin melihatnya di diagnostik.
 - Deteksi dan pemantauan keyboard, clipboard, Bluetooth, accessibility, ADB, root, overlay, split screen, perekam layar, mirroring, app switch, VPN, fake location, device time, emulator, dan aplikasi kloning.
 - Geofence circle/polygon untuk membatasi lokasi ujian. Tanpa geofence, aplikasi tidak meminta lokasi sama sekali.
+- Identitas di bagian atas beranda memakai logo dan nama `CBX Exam Lock` tanpa subjudul, termasuk pada beranda native untuk HP dengan RAM kecil. Pada layar sempit atau huruf besar, pilihan bahasa di beranda Compose tetap tersedia melalui Pengaturan agar nama aplikasi terbaca lengkap.
+- Ikon penanda dan QR bertanda tambah membedakan kartu `Link ujian tersimpan` dan `Custom QR`. Kartu ditumpuk saat ruang layar terbatas. Teks penjelasan, termasuk petunjuk `Sebelum ujian`, memakai rata kanan-kiri.
+- Kelompok usia dipilih sebelum menggunakan aplikasi. Opsi `Ingat pilihan di perangkat ini` menyimpan kelompok usia secara lokal agar tidak perlu dipilih setiap masuk; `Pengaturan → Ganti pengguna / kelompok usia` menghapus pilihan dan persetujuan sebelumnya. Untuk pengguna di bawah 13 tahun, pemeriksaan keamanan dan geofence berjalan lokal, peta memakai ringkasan teks/koordinat, dan pelaporan Telegram serta layanan Maps/Places dibatasi.
 - Alarm dan dialog pelanggaran saat sesi ujian berjalan.
 - Laporan diagnostik per bagian ke Telegram support (mati secara default).
 - CBX Installer: memasang CBX Lock dan melaporkan setiap kegagalan pemasangan ke admin.
@@ -36,7 +39,7 @@ Aplikasi ini menjaga fungsi utama ujian tetap sederhana untuk siswa: scan QR ata
 2. Pilih `Pindai QR ujian` atau `Link ujian tersimpan`.
 3. Ikuti checklist persiapan dan perbaiki item yang wajib, misalnya Bluetooth, ADB, keyboard, overlay, atau accessibility.
 4. Tekan `Aktifkan Screen Pinning`, lalu `Got it` / `Pin` saat Android bertanya. Jika terlanjur menekan `No thanks`, tekan `Batal` lalu ulangi.
-5. Tekan `Mulai ujian`.
+5. Tekan `Mulai ujian` (pada penggunaan pertama, setujui pemberitahuan audit & diagnostik ujian terlebih dahulu).
 6. Kerjakan ujian di WebView.
 
 ## Alur Admin
@@ -61,7 +64,7 @@ CBX Exam Lock memeriksa beberapa sinyal perangkat sebelum dan selama ujian:
 
 - koneksi jaringan, VPN, dan jam perangkat
 - keyboard aktif
-- Bluetooth
+- Bluetooth (status hidup/mati dari pengaturan Android, dipantau setiap detik dan saat pengaturan berubah)
 - accessibility service
 - USB debugging / ADB
 - root indicator dan SELinux
@@ -77,6 +80,8 @@ CBX Exam Lock memeriksa beberapa sinyal perangkat sebelum dan selama ujian:
 
 Item dikelompokkan menjadi `Perbaiki dulu` dan `Saran (opsional)`. Item yang tidak berlaku untuk ujian tersebut, misalnya Lokasi tanpa geofence, tertulis `Tak perlu`.
 
+Google Play dapat menambahkan kode proteksi saat memproses rilis. Jika hash kode yang terpasang berbeda dari referensi build, CBX memverifikasi isi APK secara offline. APK diterima melalui jalur ini hanya bila tanda tangan rilis CBX dan cap distribusi Google Play keduanya sah dan sesuai dengan sertifikat yang dipercaya.
+
 ## Halaman Ujian dan Koneksi
 
 - Sertifikat server bermasalah (kedaluwarsa, self-signed, domain tidak cocok) atau situs `http`: halaman ujian tetap dibuka. Di bawah header muncul peringatan "Koneksi situs ujian tidak aman", status server menjadi `online, tidak aman`, dan diagnostik mencatat penyebabnya. Koneksi seperti ini bisa disadap di jaringan yang sama, jadi perbarui sertifikat server secepatnya.
@@ -85,10 +90,13 @@ Item dikelompokkan menjadi `Perbaiki dulu` dan `Saran (opsional)`. Item yang tid
 - Pemuatan pertama selalu mengambil halaman terbaru dari server (cache lama hanya dipakai saat jaringan tidak stabil).
 - Koneksi terputus saat berpindah halaman: dicoba ulang otomatis 3 kali (2, 4, 8 detik). Setelah itu, dan juga untuk server yang sedang sibuk (HTTP 5xx), server dicek berkala (10 detik, 20 detik, lalu tiap 30 detik, diacak agar satu kelas tidak bersamaan) dan halaman yang gagal dimuat ulang begitu server menjawab, atau begitu jaringan HP tersambung lagi. Kiriman formulir (POST) tidak pernah diulang otomatis.
 - `Muat ulang` membuka lagi halaman yang gagal, bukan halaman awal ujian. Hanya halaman yang ditolak server (HTTP 4xx, misalnya sesi habis) yang kembali ke link ujian.
-- Halaman yang macet (layar putih, bar loading berhenti, internet tersambung) dihentikan setelah 60 detik tanpa kemajuan. `Muat ulang` sesudahnya tidak memakai cache sama sekali.
+- Halaman yang macet (layar putih, bar loading berhenti, internet tersambung) dihentikan setelah 60 detik tanpa kemajuan. `Muat ulang` sesudahnya tidak memakai cache sama sekali. Sebagai jaring pengaman, layar ujian juga mengecek sendiri: tombol `Stop` yang tidak bergerak selama 90 detik dilaporkan sebagai halaman macet dengan kartu dan log yang sama (di log tertulis `trigger=screen_check`), supaya siswa tidak pernah tertahan di layar putih tanpa pesan.
+- Layar putih yang tidak hilang walau aplikasi dimulai ulang, setelah Android System WebView ter-update otomatis: di sebagian HP (terbukti di Vivo Android 15) proses sistem `webview_zygote` masih memakai berkas WebView lama yang sudah dihapus dan crash setiap kali halaman dibuka, di semua aplikasi, sampai HP dimulai ulang. Bila halaman ujian tidak menjawab sama sekali dan WebView diperbarui setelah HP terakhir dinyalakan, kartu macet (dan pesan "mesin browser tidak merespons" di persiapan) meminta siswa menahan tombol daya lalu memilih Mulai ulang; mematikan layar saja tidak cukup. Riwayat halaman macet mencatat `webview_updated_after_boot=yes`.
 - Kartu halaman macet menampilkan log `EXAM_PAGE_STALLED` secara langsung, tanpa nama dan IP server ujian: apa yang menggantung, jaringan, jawaban DNS server ujian, Private DNS, dan IPv6. Kartu juga menyediakan tombol `Mulai ulang aplikasi`, yang menjadi tombol utama sejak macet kedua.
 - `Mulai ulang aplikasi` mengakhiri sesi ujian, lalu mematikan dan membuka lagi proses aplikasi. Hasilnya sama seperti restart HP untuk koneksi yang tersangkut di dalam aplikasi, tetapi hanya butuh beberapa detik. Tombol ini juga ada di lembar `Info` (untuk layar putih tanpa kartu). Menekan `Keluar` setelah halaman macet yang belum pulih juga otomatis memulai ulang aplikasi, karena "keluar lalu buka lagi" tidak mematikan proses. Sebelum mulai ulang, sematan layar dilepas dan ditunggu sampai benar-benar lepas. Login, ID perangkat, dan jawaban yang belum terkirim di halaman ujian dipertahankan untuk satu kali masuk berikutnya (maksimal 30 menit), jadi siswa bisa langsung melanjutkan tanpa reset perangkat oleh pengawas.
 - Footer ujian: `Info` · `Muat ulang` · `Keluar`. `Info` membuka lembar "Info untuk pengawas" di atas halaman ujian (ujian tetap berjalan): jam, peserta, kelas · ruang, ujian, sisa waktu, status jawaban, jaringan, server ujian, keamanan, baterai, HP, dan versi CBX Lock. Untuk CBX Exam System, peserta (nama dan NIS), ruang, nama paket, sisa waktu, dan status jawaban (`Tersimpan`, `Offline · n belum terkirim`, `x/y dijawab`) dibaca dari halaman yang sedang tampil dan diperbarui tiap 5 detik selama lembar terbuka. Nama kelas terbaca jika halaman ujian dimuat penuh, atau jika `Info` pernah dibuka di beranda siswa.
+- Tombol `Mulai ulang aplikasi` di lembar `Info` menampilkan konfirmasi di atas layar ujian. Pilih `Batal` untuk kembali ke lembar `Info`, atau `Mulai ulang` untuk keluar dari sesi dan membuka ulang aplikasi. Konfirmasi tampil di jendela ujian yang sama supaya fokus sematan layar tetap terjaga selama dialog terbuka.
+- Bagian `Detail perangkat` di lembar `Info` menampilkan kapasitas tersedia dan total melalui baris `RAM` dan `Storage`. `Storage` merujuk pada volume penyimpanan internal yang dipakai CBX. Detail ini juga menampilkan profil performa yang aktif, model HP, serta versi Android, WebView, dan CBX Lock. Kapasitas dan versi WebView dibaca saat lembar dibuka.
 - `Secret Admin` → `Diagnostik` → `Riwayat halaman macet` menyimpan 10 kejadian terakhir secara permanen (macet, mulai ulang, dan halaman yang terbuka setelah mulai ulang), lengkap dengan host dan IP. Riwayat ini bisa disalin untuk dikirim ke developer.
 - Link ujian boleh ditulis tanpa `/` di akhir (`https://cbt.sekolah.sch.id`, `http://192.168.1.10`).
 - Alamat server ujian tidak ditampilkan ke siswa: halaman error bawaan WebView diganti halaman kosong, halaman di bawah kartu error ditutup, dialog `alert`/`confirm`/`prompt` dari halaman ujian tidak berjudul alamat situs, dan detail teknis di layar persiapan tidak menyebut host. Admin tetap melihat host di diagnostik.
@@ -97,16 +105,30 @@ Item dikelompokkan menjadi `Perbaiki dulu` dan `Saran (opsional)`. Item yang tid
 
 ## Diagnostik Telegram
 
-Diagnostik Telegram mati secara default. Setelah admin menyalakannya dari pengaturan admin, halaman persiapan menampilkan tombol untuk mengirim laporan teknis per item checklist ke Telegram support.
+Pengguna memilih kelompok usia melalui layar netral tanpa pilihan bawaan. Opsi `Ingat pilihan di perangkat ini` tidak dicentang secara otomatis; jika dipilih, aplikasi menyimpan kelompok usia saja, bukan tanggal lahir. Pilihan yang diingat dipulihkan saat aplikasi dibuka dan setelah kembali ke beranda. Jika tidak diingat, sesi berikutnya meminta pilihan lagi. Pada HP bersama, gunakan `Pengaturan → Ganti pengguna / kelompok usia` sebelum peserta berganti; tindakan ini menghapus usia yang diingat, persetujuan, dan antrean laporan pengguna lama. Pilihan juga tersedia melalui ikon Pengaturan pada beranda native untuk HP dengan RAM kecil. Sebelum ada pilihan, dan untuk pengguna di bawah 13 tahun, aplikasi memproses pemeriksaan perangkat secara lokal dan menahan pengiriman Telegram serta inisialisasi Maps/Places. QR, screen pinning, alarm, clipboard, dan pemeriksaan geofence tetap berjalan. Tampilan area memakai ringkasan teks dan editor koordinat/GPS lokal.
+
+Untuk pengguna usia 13 tahun atau lebih pada build yang mendukung pelaporan, sebelum sesi ujian dimulai aplikasi menampilkan dialog pemberitahuan & persetujuan (*Prominent Disclosure*). Pengguna dapat menyetujui laporan Telegram atau melanjutkan ujian dengan pemantauan lokal. Setelah disetujui, penutupan dialog pelanggaran selama sesi ujian aktif mengirimkan laporan audit ke tujuan Telegram yang dikonfigurasi (atau mengantrekannya sementara hingga maks. 24 jam bila offline). Persetujuan laporan manual terpisah dari persetujuan audit otomatis. Persetujuan diminta kembali untuk sesi pengguna berikutnya.
+
+Antrean memakai versi format privasi. Entri dari versi lama yang belum memakai format ini dibuang sebelum pengiriman ulang. Saat pengguna di bawah 13 tahun dipilih, antrean lama dibersihkan. Perubahan kelompok usia atau pencabutan persetujuan membatalkan percobaan pengiriman berikutnya. Laporan yang sudah diterima Telegram dikelola melalui pengawas/developer dan mengikuti pengelolaan arsip sekolah.
+
+Bluetooth dibaca melalui `Settings.Global.BLUETOOTH_ON`, tanpa permintaan izin akses perangkat Bluetooth. Perubahan dipantau lewat observer dan pemeriksaan ulang setiap detik. Status yang gagal dibaca dianggap belum aman sehingga ujian diblokir sampai dapat dipastikan mati. Diagnostik jumlah koneksi aktif ditampilkan sebagai tidak diketahui ketika Bluetooth hidup, karena aplikasi hanya membaca status lokal hidup/mati.
+
+Kebijakan privasi dapat dibuka dari layar kelompok usia melalui `https://coblax.github.io/CBX-Lock-Android/`. Penyelenggara tetap bertanggung jawab atas izin dan pengelolaan data siswa di portal CBT serta kesesuaian konten untuk peserta. Mekanisme teknis di APK perlu dinilai bersama pengelolaan data sekolah sebelum menyatakan kepatuhan hukum anak di Play Console.
+
+Tombol kirim diagnostik manual per item checklist mati secara default. Setelah admin menyalakannya dari `Secret Admin`, halaman persiapan menampilkan tombol untuk mengirim laporan teknis per item checklist ke Telegram support.
+
+`Secret Admin` → `Keamanan` → `Tujuan Telegram` menyediakan kolom token bot tersamar dan Chat ID. Token bawaan tidak pernah diisikan ke kolom. `Simpan konfigurasi Telegram` menyimpan pengaturan manual langsung pada HP dengan AES-GCM dan kunci Android Keystore, di luar cadangan Android. `Kembali ke bawaan` menghapus pengaturan manual. Pergantian konfigurasi membatalkan persetujuan, menghentikan percobaan kirim berikutnya, dan menghapus antrean lama; laporan offline juga terikat ke tujuan asal sehingga tidak dialihkan ke bot/kanal baru. Berkas pengaturan yang rusak memblokir pengiriman sampai diperbaiki, tanpa diam-diam memakai tujuan bawaan. `Uji kirim` memakai konfigurasi tersimpan dan hanya mengirim pesan uji umum saat ditekan admin, tanpa data peserta. Pengguna di bawah 13 tahun tidak dapat menjalankan uji kirim. Pengaturan ini tidak menyalakan pelaporan secara otomatis.
+
+Judul layar pemilihan usia dan dialog pemberitahuan rata tengah; paragraf penjelasan rata kanan-kiri. Tombol dan pilihan formulir mengikuti tata letak kontrolnya.
 
 Laporan dapat berisi:
 
-- status item checklist
-- ringkasan perangkat
-- versi aplikasi
-- status sesi ujian
-- event log terkait
-- informasi peserta yang aman jika app CBT menyediakannya di storage WebView
+- status item checklist atau pelanggaran sesi ujian
+- ringkasan perangkat & versi Android
+- versi aplikasi dan status sesi ujian
+- event log terkait yang sudah disanitasi
+- hash satu arah clipboard (tanpa isi teks clipboard) serta jarak/status area geofence (tanpa koordinat GPS mentah maupun Wi-Fi SSID/BSSID)
+- informasi peserta dari portal CBT jika tersedia di storage WebView
 
 Data panjang akan dipotong otomatis menjadi beberapa pesan.
 

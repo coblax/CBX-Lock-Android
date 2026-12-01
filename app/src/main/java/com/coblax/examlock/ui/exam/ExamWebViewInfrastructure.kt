@@ -122,6 +122,20 @@ internal class SecureExamWebView @JvmOverloads constructor(
     /** The stall probe's raw answer, read just before the stalled page was stopped. */
     var lastStallProbe: String? = null
 
+    /** Null when the watchdog reported the last stall; else why the safety net had to. */
+    var lastStallTrigger: String? = null
+
+    /**
+     * Set by the exam WebViewClient: reports the current load as stalled now, the way the
+     * watchdog does. The exam screen calls it when the watchdog missed a load that never
+     * moved; the argument goes to the stall log as the reason.
+     */
+    var reportStuckPage: ((trigger: String) -> Unit)? = null
+
+    /** Whether the stall watchdog is waiting on a load right now. */
+    val navigationWatchdogPending: Boolean
+        get() = pendingNavigationTimeout != null
+
     /** The exam's X-CBX-App-Key header, or null when Secret Admin leaves it blank. */
     var examHostHeaders: ExamHostHeaders? = null
         private set

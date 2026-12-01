@@ -25,8 +25,18 @@ import org.json.JSONTokener
  */
 internal const val ExamStallDetailMarker = " (STALL: "
 
-internal fun examStallMessage(consecutiveStalls: Int, stallSeconds: Long): String =
-    if (consecutiveStalls <= 1) {
+internal fun examStallMessage(
+    consecutiveStalls: Int,
+    stallSeconds: Long,
+    phoneRestartNeeded: Boolean = false
+): String =
+    if (phoneRestartNeeded) {
+        // Only a real restart brings the phone's browser back (see stallNeedsPhoneRestart);
+        // "restart" in the field often turned out to be a screen turned off and on.
+        "Halaman ujian tidak bisa ditampilkan karena mesin browser HP (Android System WebView) " +
+            "baru diperbarui dan HP belum dimulai ulang sejak itu. Tekan dan tahan tombol daya, " +
+            "pilih Mulai ulang, lalu buka ujian lagi. Mematikan layar saja tidak cukup."
+    } else if (consecutiveStalls <= 1) {
         "Halaman ujian berhenti memuat selama $stallSeconds detik. Tekan Muat ulang. " +
             "Jika tetap macet, tekan Mulai ulang aplikasi."
     } else {
@@ -37,8 +47,32 @@ internal fun examStallMessage(consecutiveStalls: Int, stallSeconds: Long): Strin
     }
 
 /** The error text handed to the session: what the student reads, then the stall count. */
-internal fun examStallErrorDescription(consecutiveStalls: Int, stallSeconds: Long): String =
-    examStallMessage(consecutiveStalls, stallSeconds) + ExamStallDetailMarker + consecutiveStalls + ")"
+/**
+ * Why the exam screen had to report a stall the WebView watchdog missed, and what the
+ * WebView looked like then, e.g. "trigger=screen_check progress=10% watchdog=none
+ * committed=no": the evidence for finding how the watchdog was skipped.
+ */
+internal fun examStuckPageTrigger(progressPercent: Int, watchdogPending: Boolean, pageCommitted: Boolean): String =
+    "trigger=screen_check progress=${progressPercent.coerceIn(0, 100)}%" +
+        " watchdog=${if (watchdogPending) "pending" else "none"}" +
+        " committed=${if (pageCommitted) "yes" else "no"}"
+
+internal fun examStallErrorDescription(
+    consecutiveStalls: Int,
+    stallSeconds: Long,
+    phoneRestartNeeded: Boolean = false
+): String =
+    examStallMessage(consecutiveStalls, stallSeconds, phoneRestartNeeded) +
+        ExamStallDetailMarker + consecutiveStalls + ")"
+
+/**
+ * A stall only a phone restart clears: no script in the page answered at all (its
+ * renderer never started) and the phone's WebView was updated after the phone last
+ * started. That is the field failure where the system's webview_zygote kept the deleted
+ * WebView APK and crashed on every page (isWebViewUpdatedSinceBoot).
+ */
+internal fun stallNeedsPhoneRestart(probe: String?, webViewUpdatedSinceBoot: Boolean?): Boolean =
+    webViewUpdatedSinceBoot == true && parseExamStallProbe(probe).probeError == "no_result"
 
 /**
  * Lists the scripts and stylesheets the page asked for that never finished: the resource
@@ -81,7 +115,11 @@ internal data class ExamStallPageEvidence(
     /** "host[:port] js|css" for each page-critical resource that never finished. */
     val pending: List<String> = emptyList(),
     val pendingCount: Int = 0,
-    val probeError: String? = null
+    val probeError: String? = null,
+    /** Null when the watchdog reported the stall; else the exam screen's [examStuckPageTrigger]. */
+    val trigger: String? = null,
+    /** The phone's WebView was updated after the phone last started; null if unknown. */
+    val webViewUpdatedSinceBoot: Boolean? = null
 ) {
     val pendingHosts: List<String>
         get() = pending.map { it.substringBefore(' ').substringBefore(':') }
@@ -181,6 +219,7 @@ internal fun formatExamStallEvidence(
 ): String = buildString {
     fun yesNo(value: Boolean?) = when (value) { true -> "yes"; false -> "no"; null -> "-" }
     append("attempt=").append(attempt)
+    page.trigger?.let { append(" | ").append(it) }
     if (page.probeError != null) {
         append(" | page_probe=").append(page.probeError)
     } else {
@@ -189,6 +228,7 @@ internal fun formatExamStallEvidence(
         append(" | pending=").append(page.pendingCount)
         if (page.pending.isNotEmpty()) append(" [").append(page.pending.joinToString(", ")).append(']')
     }
+    page.webViewUpdatedSinceBoot?.let { append(" | webview_updated_after_boot=").append(yesNo(it)) }
     append(" | transport=").append(network.transport)
     append(" | validated=").append(yesNo(network.validated))
     append(" | dns=[").append(network.dnsServers.joinToString(",")).append(']')
@@ -285,11 +325,16 @@ internal fun buildExamStallSummaryLines(
         report.network.privateDns.startsWith("strict:") -> t("custom server", "server khusus")
         else -> report.network.privateDns
     }
-    return listOf(
+    return listOfNotNull(
         t("Stall #${report.attempt}", "Macet ke-${report.attempt}") + " · $clockText",
         t("Hung: ", "Menggantung: ") + hung,
         t("Network: ", "Jaringan: ") + listOfNotNull(transport, validated).joinToString(", "),
         t("Exam server DNS: ", "DNS server ujian: ") + examDns,
-        "Private DNS: $privateDns · IPv6: ${yesNo(report.network.ipv6)}"
+        "Private DNS: $privateDns · IPv6: ${yesNo(report.network.ipv6)}",
+        // Only said when true: it is the one reading that sends the student to restart the phone.
+        t(
+            "Phone browser (WebView): updated since the phone last started",
+            "Browser HP (WebView): diperbarui sejak HP terakhir dinyalakan"
+        ).takeIf { report.page.webViewUpdatedSinceBoot == true }
     )
 }

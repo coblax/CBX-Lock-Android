@@ -255,7 +255,8 @@ internal fun PinningActivationOverlay(
                     color = Color(0xFFB0BED0),
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 PinningStep(
                     step = "1",
@@ -308,7 +309,9 @@ internal fun PinningActivationOverlay(
                         color = AppColors.current.statusDanger,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 17.sp
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Justify,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 Text(
@@ -319,7 +322,8 @@ internal fun PinningActivationOverlay(
                     color = Color(0xFFB0BED0),
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = onCancel,
@@ -370,7 +374,14 @@ private fun PinningStep(
                 Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(14.dp))
                 Text(text = title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
-            Text(text = desc, color = Color(0xFF8DA5BE), fontSize = 11.sp, lineHeight = 15.sp)
+            Text(
+                text = desc,
+                color = Color(0xFF8DA5BE),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

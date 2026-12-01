@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -26,10 +27,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewCompat
+import com.coblax.examlock.BuildConfig
+import com.coblax.examlock.LocalLowRamProfile
+import com.coblax.examlock.LowRamProfile
 import com.coblax.examlock.i18n.LocalUiLanguage
 import com.coblax.examlock.model.ExamBatteryStatus
 import com.coblax.examlock.model.ExamNetworkStatus
@@ -197,14 +203,59 @@ class ExamRuntimeChromeUiTest {
     }
 
     @Test
+    fun restartFromProctorInfoRequiresConfirmation() {
+        var restarts = 0
+        composeRule.setContent {
+            COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalUiLanguage provides UiLanguage.Indonesian,
+                    LocalDensity provides Density(density.density, fontScale = 1.3f)
+                ) {
+                    Box(Modifier.width(320.dp).height(600.dp)) {
+                        ExamRuntimeChrome(
+                            state = chromeState(),
+                            actions = chromeActions(onRestartApp = { restarts += 1 }),
+                            webViewLayer = { Box(Modifier.fillMaxSize().testTag(WebViewTag)) }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag(ExamRuntimeUiTestTags.ProctorInfoAction).performClick()
+        val restart = composeRule.onNodeWithText("Mulai ulang aplikasi")
+        val confirmation = composeRule.onNodeWithText("Mulai ulang aplikasi?")
+        restart.assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp).performClick()
+        confirmation.assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, restarts) }
+
+        composeRule.onNodeWithText("Batal").performClick()
+        confirmation.assertDoesNotExist()
+        composeRule.onNodeWithTag(ExamRuntimeUiTestTags.ProctorInfoSheet).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, restarts) }
+
+        restart.performClick()
+        composeRule.onNodeWithText("Mulai ulang").performClick()
+        confirmation.assertDoesNotExist()
+        composeRule.onNodeWithTag(ExamRuntimeUiTestTags.ProctorInfoSheet).assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, restarts) }
+    }
+
+    @Test
     fun proctorInfoSheetInIndonesianForReview() {
         composeRule.setContent {
-            CompositionLocalProvider(LocalUiLanguage provides UiLanguage.Indonesian) {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalUiLanguage provides UiLanguage.Indonesian,
+                LocalLowRamProfile provides LowRamProfile(enabled = true, severe = true, ultra = true),
+                LocalDensity provides Density(density.density, fontScale = 1.3f)
+            ) {
                 COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
                     Box(
                         modifier = Modifier
-                            .width(360.dp)
-                            .height(760.dp)
+                            .width(320.dp)
+                            .height(640.dp)
                     ) {
                         ExamRuntimeChrome(
                             state = chromeState().copy(
@@ -223,15 +274,34 @@ class ExamRuntimeChromeUiTest {
         composeRule.onNodeWithText("Info", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag(ExamRuntimeUiTestTags.ProctorInfoAction).performClick()
         composeRule.onNodeWithText("Info untuk pengawas").assertIsDisplayed()
-        composeRule.onNodeWithText("Wi-Fi · Terhubung").assertIsDisplayed()
         composeRule.onNodeWithText("Tutup").assertIsDisplayed()
-        if (canCaptureScreenshots) {
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            File(context.getExternalFilesDir(null), "exam_proctor_info_id.png").outputStream().use {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun capture(name: String) {
+            if (!canCaptureScreenshots) return
+            File(context.getExternalFilesDir(null), name).outputStream().use {
                 composeRule.onRoot().captureToImage().asAndroidBitmap()
                     .compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        capture("exam_proctor_info_id.png")
+        composeRule.onNodeWithText("Wi-Fi · Terhubung").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Detail perangkat").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("RAM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Storage").performScrollTo().assertIsDisplayed()
+        val capacities = composeRule.onAllNodes(hasText("tersedia dari", substring = true)).assertCountEquals(2)
+        capacities[0].performScrollTo().assertIsDisplayed()
+        capacities[1].performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Profil performa").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ultra").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("WebView").performScrollTo().assertIsDisplayed()
+        val webViewVersion = WebViewCompat.getCurrentWebViewPackage(context)?.versionName?.takeIf { it.isNotBlank() }
+        composeRule.onNodeWithText(webViewVersion ?: "Tidak tersedia").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("HP").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tutup").assertIsDisplayed()
+        composeRule.onNodeWithText("Mulai ulang aplikasi").assertIsDisplayed()
+        capture("exam_proctor_device_details_id.png")
     }
 
     @Test

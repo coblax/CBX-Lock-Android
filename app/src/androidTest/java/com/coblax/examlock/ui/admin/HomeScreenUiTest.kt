@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
@@ -30,6 +34,7 @@ import com.coblax.examlock.model.ThemeMode
 import com.coblax.examlock.model.UiLanguage
 import com.coblax.examlock.ui.theme.COBLAXEXAMLOCKTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,11 +49,13 @@ class HomeScreenUiTest {
         var scans = 0
         var directLinks = 0
         var admins = 0
+        var userChanges = 0
         composeRule.setContent {
             HomeUnderTest(
                 onScanExam = { scans += 1 },
                 onOpenFastExam = { directLinks += 1 },
-                onOpenAdmin = { admins += 1 }
+                onOpenAdmin = { admins += 1 },
+                onChangeUser = { userChanges += 1 }
             )
         }
 
@@ -66,10 +73,19 @@ class HomeScreenUiTest {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         composeRule.onNodeWithText("EXAM_SKANSATP").assertIsDisplayed()
+        composeRule.onNodeWithText("CBX Exam Lock").performScrollTo().assertIsDisplayed()
+        assertBrandIsNotTruncated()
+        composeRule.onNodeWithText("Coblax Exam Lock").assertDoesNotExist()
+        composeRule.onNodeWithText("Change user / age group").assertDoesNotExist()
+        composeRule.onNodeWithTag(HomeUiTestTags.SettingsAction).performClick()
+        composeRule.onNodeWithText("Change user / age group").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Choose again").performScrollTo().performClick()
+        composeRule.onNodeWithTag(HomeUiTestTags.SettingsSheet).assertDoesNotExist()
         composeRule.runOnIdle {
             assertEquals(1, scans)
             assertEquals(1, directLinks)
             assertEquals(1, admins)
+            assertEquals(1, userChanges)
         }
     }
 
@@ -92,8 +108,16 @@ class HomeScreenUiTest {
         }
 
         composeRule.onNodeWithText("Pindai QR ujian").assertIsDisplayed()
+        composeRule.onNodeWithText("CBX Exam Lock").assertIsDisplayed()
+        assertBrandIsNotTruncated()
         composeRule.onNodeWithText("EXAM_SKANSATP").assertIsDisplayed()
         composeRule.onNodeWithTag(HomeUiTestTags.SettingsAction).assertHeightIsAtLeast(48.dp)
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("Pastikan baterai cukup, atau pasang charger.")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(TextAlign.Justify, layouts.single().layoutInput.style.textAlign)
     }
 
     @Test
@@ -152,13 +176,25 @@ class HomeScreenUiTest {
         composeRule.runOnIdle { assertEquals(4, secretTaps) }
     }
 
+    private fun assertBrandIsNotTruncated() {
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("CBX Exam Lock").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.size)
+        val layout = layouts.single()
+        for (line in 0 until layout.lineCount) {
+            assertFalse("The brand name must not be ellipsized.", layout.isLineEllipsized(line))
+        }
+        assertEquals("CBX Exam Lock".length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+    }
+
     @Composable
     private fun HomeUnderTest(
         language: UiLanguage = UiLanguage.English,
         onScanExam: () -> Unit = {},
         onOpenFastExam: () -> Unit = {},
         onOpenAdmin: () -> Unit = {},
-        onSecretTap: () -> Unit = {}
+        onSecretTap: () -> Unit = {},
+        onChangeUser: (() -> Unit)? = null
     ) {
         CompositionLocalProvider(LocalUiLanguage provides language) {
             COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
@@ -170,7 +206,8 @@ class HomeScreenUiTest {
                     onOpenFastExam = onOpenFastExam,
                     directLinkLabel = "EXAM_SKANSATP",
                     onSecretTap = onSecretTap,
-                    onOpenPerformanceProfile = {}
+                    onOpenPerformanceProfile = {},
+                    onChangeUser = onChangeUser
                 )
             }
         }

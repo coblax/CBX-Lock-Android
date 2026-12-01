@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -294,7 +295,9 @@ internal fun CustomQrAdminScreen(
             text = tr("Create Exam QR", "Buat QR Ujian"),
             color = AppColors.current.textPrimary,
             fontSize = 24.sp,
-            fontWeight = FontWeight.Black
+            fontWeight = FontWeight.Black,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -305,7 +308,9 @@ internal fun CustomQrAdminScreen(
                 "Isi data ujian, atur lokasi, lalu generate."
             ),
             color = AppColors.current.textSecondary,
-            fontSize = 13.sp
+            fontSize = 13.sp,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (draftResumed) {
@@ -400,7 +405,9 @@ internal fun CustomQrAdminScreen(
                                 text = endNotAfterStartMessage,
                                 color = AppColors.current.issueText,
                                 fontSize = 13.sp,
-                                lineHeight = 18.sp
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Justify,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -782,7 +789,9 @@ private fun CustomQrToggleCard(
                     text = description,
                     color = AppColors.current.textSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             Checkbox(

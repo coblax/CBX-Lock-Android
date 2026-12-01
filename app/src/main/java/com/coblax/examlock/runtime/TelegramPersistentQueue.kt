@@ -1,9 +1,13 @@
 package com.coblax.examlock.runtime
 
 import android.content.Context
+import com.coblax.examlock.persistence.TelegramDestinationStore
 import com.coblax.examlock.config.TelegramOfflineQueueMaxSize
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val TelegramOfflineQueueMaxAgeMillis = 24L * 60L * 60L * 1_000L
+internal const val TelegramQueuePrivacyVersion = 3
 
 internal data class QueuedTelegramMessage(
     val id: String,
@@ -17,15 +21,18 @@ internal data class QueuedTelegramMessage(
 internal class TelegramPersistentQueue(
     context: Context,
     private val maxSize: Int = TelegramOfflineQueueMaxSize,
-    prefsName: String = "telegram_offline_queue"
+    prefsName: String = "telegram_offline_queue",
+    private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) {
+    private val appContext = context.applicationContext
     private val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-    private val lock = Any()
-    @Volatile private var cachedEntries: MutableList<QueuedTelegramMessage>? = null
+    private val lock = QueueLock
 
-    fun enqueue(entry: QueuedTelegramMessage) {
+    fun enqueue(entry: QueuedTelegramMessage, canEnqueue: () -> Boolean = { true }) {
         synchronized(lock) {
+            if (!canEnqueue()) return
             val entries = ensureLoaded()
+            pruneExpiredLocked(entries)
             while (entries.size >= maxSize) {
                 entries.removeAt(0)
             }
@@ -36,7 +43,11 @@ internal class TelegramPersistentQueue(
 
     fun peek(count: Int): List<QueuedTelegramMessage> {
         synchronized(lock) {
-            return ensureLoaded().take(count)
+            val entries = ensureLoaded()
+            if (pruneExpiredLocked(entries)) {
+                persistEntries(entries)
+            }
+            return entries.take(count)
         }
     }
 
@@ -60,67 +71,111 @@ internal class TelegramPersistentQueue(
 
     fun size(): Int {
         synchronized(lock) {
-            return ensureLoaded().size
+            val entries = ensureLoaded()
+            if (pruneExpiredLocked(entries)) {
+                persistEntries(entries)
+            }
+            return entries.size
         }
     }
 
     fun clear() {
         synchronized(lock) {
-            cachedEntries = mutableListOf()
             prefs.edit().remove(KEY_QUEUE).apply()
         }
     }
 
+    private fun pruneExpiredLocked(entries: MutableList<QueuedTelegramMessage>): Boolean {
+        val now = nowMillis()
+        return entries.removeAll { entry ->
+            isTelegramQueueEntryExpired(entry.enqueuedAt, now)
+        }
+    }
+
     private fun ensureLoaded(): MutableList<QueuedTelegramMessage> {
-        return cachedEntries ?: loadEntriesFromDisk().toMutableList().also { cachedEntries = it }
+        return loadEntriesFromDisk().toMutableList()
     }
 
     private fun persistEntries(entries: MutableList<QueuedTelegramMessage>) {
-        cachedEntries = entries
-        val json = serializeQueue(entries)
+        val json = serializeTelegramQueueForDisk(entries)
         prefs.edit().putString(KEY_QUEUE, json).apply()
     }
 
     private fun loadEntriesFromDisk(): List<QueuedTelegramMessage> {
         val json = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
-        return runCatching { deserializeQueue(json) }.getOrDefault(emptyList())
-    }
-
-    private fun serializeQueue(entries: List<QueuedTelegramMessage>): String {
-        val array = JSONArray()
-        entries.forEach { entry ->
-            array.put(JSONObject().apply {
-                put("id", entry.id)
-                put("token", entry.token)
-                put("chatId", entry.chatId)
-                put("message", entry.message)
-                put("enqueuedAt", entry.enqueuedAt)
-                put("attemptCount", entry.attemptCount)
-            })
+        return runCatching {
+            deserializeTelegramQueueFromDisk(
+                json = json,
+                fallbackToken = { TelegramDestinationStore.get(appContext).read().credentials?.token.orEmpty() },
+                fallbackChatId = { TelegramDestinationStore.get(appContext).read().credentials?.chatId.orEmpty() }
+            ).also { entries ->
+                val sanitized = serializeTelegramQueueForDisk(entries)
+                if (sanitized != json) prefs.edit().putString(KEY_QUEUE, sanitized).apply()
+            }
+        }.getOrElse {
+            prefs.edit().remove(KEY_QUEUE).apply()
+            emptyList()
         }
-        return array.toString()
-    }
-
-    private fun deserializeQueue(json: String): List<QueuedTelegramMessage> {
-        val array = JSONArray(json)
-        val entries = mutableListOf<QueuedTelegramMessage>()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            entries.add(
-                QueuedTelegramMessage(
-                    id = obj.getString("id"),
-                    token = obj.getString("token"),
-                    chatId = obj.getString("chatId"),
-                    message = obj.getString("message"),
-                    enqueuedAt = obj.getLong("enqueuedAt"),
-                    attemptCount = obj.optInt("attemptCount", 0)
-                )
-            )
-        }
-        return entries
     }
 
     private companion object {
         const val KEY_QUEUE = "queued_messages"
+        val QueueLock = Any()
     }
+}
+
+internal fun isTelegramQueueEntryExpired(
+    enqueuedAtMillis: Long,
+    nowMillis: Long,
+    maxAgeMillis: Long = TelegramOfflineQueueMaxAgeMillis
+): Boolean {
+    if (enqueuedAtMillis <= 0L) return true
+    return nowMillis - enqueuedAtMillis > maxAgeMillis
+}
+
+/**
+ * Serializes queued messages without persisting plaintext bot token or chat ID on disk.
+ * Only the original destination's current credentials can restore an offline entry.
+ */
+internal fun serializeTelegramQueueForDisk(entries: List<QueuedTelegramMessage>): String {
+    val array = JSONArray()
+    entries.forEach { entry ->
+        array.put(JSONObject().apply {
+            put("privacyVersion", TelegramQueuePrivacyVersion)
+            put("destination", telegramDestinationFingerprint(entry.token, entry.chatId))
+            put("id", entry.id)
+            put("message", entry.message)
+            put("enqueuedAt", entry.enqueuedAt)
+            put("attemptCount", entry.attemptCount)
+        })
+    }
+    return array.toString()
+}
+
+internal fun deserializeTelegramQueueFromDisk(
+    json: String,
+    fallbackToken: () -> String,
+    fallbackChatId: () -> String
+): List<QueuedTelegramMessage> {
+    val array = JSONArray(json)
+    val entries = mutableListOf<QueuedTelegramMessage>()
+    for (i in 0 until array.length()) {
+        val obj = array.getJSONObject(i)
+        if (obj.optInt("privacyVersion", 0) != TelegramQueuePrivacyVersion) continue
+        val token = fallbackToken()
+        val chatId = fallbackChatId()
+        if (token.isBlank() || chatId.isBlank() ||
+            obj.optString("destination") != telegramDestinationFingerprint(token, chatId)) continue
+        entries.add(
+            QueuedTelegramMessage(
+                id = obj.getString("id"),
+                token = token,
+                chatId = chatId,
+                message = obj.getString("message"),
+                enqueuedAt = obj.getLong("enqueuedAt"),
+                attemptCount = obj.optInt("attemptCount", 0)
+            )
+        )
+    }
+    return entries
 }

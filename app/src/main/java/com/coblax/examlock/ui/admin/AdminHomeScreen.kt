@@ -37,7 +37,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.BrightnessAuto
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
@@ -138,7 +136,8 @@ internal fun ExamLockHomeScreen(
     onSecretTap: () -> Unit,
     onOpenPerformanceProfile: () -> Unit,
     showDeferredChrome: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onChangeUser: (() -> Unit)? = null
 ) {
     val lowRamProfile = LocalLowRamProfile.current
     val firstDrawMarked = remember { AtomicBoolean(false) }
@@ -224,7 +223,13 @@ internal fun ExamLockHomeScreen(
                     uiLanguage = uiLanguage,
                     onUiLanguageChange = onUiLanguageChange,
                     onOpenPerformanceProfile = onOpenPerformanceProfile,
-                    onDismiss = { settingsOpen = false }
+                    onDismiss = { settingsOpen = false },
+                    onChangeUser = onChangeUser?.let { changeUser ->
+                        {
+                            settingsOpen = false
+                            changeUser()
+                        }
+                    }
                 )
             }
         }
@@ -242,50 +247,41 @@ private fun HomeTopBar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tokens = ScopedUiTokens.current
-    // With an enlarged font the header cannot fit name, language chips, and gear on one
-    // line; the language switch stays reachable in Settings.
-    val compact = LocalDensity.current.fontScale > 1.3f
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CoblaxLogoMark(
-            modifier = Modifier.size(44.dp),
-            cornerRadius = 12.dp
-        )
-        Spacer(modifier = Modifier.size(12.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
-                .semantics(mergeDescendants = true) { heading() }
+    // On narrow screens or with enlarged fonts, language remains reachable in Settings.
+    BoxWithConstraints(modifier = modifier) {
+        val compact = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "CBX Lock",
-                color = AppColors.current.brandText,
-                style = AppTextStyles.cardTitle.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            CoblaxLogoMark(
+                modifier = Modifier.size(44.dp),
+                cornerRadius = 12.dp
             )
-            if (!compact) {
+            Spacer(modifier = Modifier.size(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+                    .semantics(mergeDescendants = true) { heading() }
+            ) {
                 Text(
-                    text = "Coblax Exam Lock",
-                    color = AppColors.current.textSecondary,
-                    style = AppTextStyles.label,
-                    maxLines = 1,
+                    text = "CBX Exam Lock",
+                    color = AppColors.current.brandText,
+                    style = AppTextStyles.cardTitle.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (!compact) {
+                HomeLanguageSwitch(
+                    currentLanguage = uiLanguage,
+                    onLanguageChange = onUiLanguageChange
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+            }
+            HomeSettingsButton(onClick = onOpenSettings)
         }
-        if (!compact) {
-            HomeLanguageSwitch(
-                currentLanguage = uiLanguage,
-                onLanguageChange = onUiLanguageChange
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-        }
-        HomeSettingsButton(onClick = onOpenSettings)
     }
 }
 
@@ -377,7 +373,8 @@ private fun HomeGreeting(modifier: Modifier = Modifier) {
             text = tr("Ready for your exam?", "Siap ujian?"),
             color = AppColors.current.textPrimary,
             style = AppTextStyles.screenTitle,
-            modifier = Modifier.semantics { heading() }
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics { heading() }
         )
         Text(
             text = tr(
@@ -385,7 +382,9 @@ private fun HomeGreeting(modifier: Modifier = Modifier) {
                 "Pindai QR dari pengawas, atau buka link ujian yang tersimpan."
             ),
             color = AppColors.current.textSecondary,
-            style = AppTextStyles.bodyCompact
+            style = AppTextStyles.bodyCompact,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -444,7 +443,9 @@ private fun HomeScanCard(
                     "Arahkan kamera ke QR dari pengawas."
                 ),
                 color = colors.content,
-                style = AppTextStyles.bodyCompact
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
         }
         if (!largeFont) {
@@ -475,7 +476,7 @@ private fun HomeSecondaryActions(
         val sideBySide = maxWidth >= minTileWidth * 2 + spacing
         val directLink: @Composable (Modifier) -> Unit = { tileModifier ->
             HomeActionTile(
-                icon = Icons.Rounded.Link,
+                iconRes = R.drawable.ic_home_saved_exam,
                 label = tr("Saved exam link", "Link ujian tersimpan"),
                 value = directLinkLabel,
                 onClick = onOpenFastExam,
@@ -485,7 +486,7 @@ private fun HomeSecondaryActions(
         }
         val admin: @Composable (Modifier) -> Unit = { tileModifier ->
             HomeActionTile(
-                icon = Icons.Rounded.AdminPanelSettings,
+                iconRes = R.drawable.ic_home_custom_qr,
                 label = tr("For admins", "Untuk admin"),
                 value = "Custom QR",
                 onClick = onOpenAdmin,
@@ -514,7 +515,7 @@ private fun HomeSecondaryActions(
 
 @Composable
 private fun HomeActionTile(
-    icon: ImageVector,
+    iconRes: Int,
     label: String,
     value: String,
     onClick: () -> Unit,
@@ -522,17 +523,18 @@ private fun HomeActionTile(
     modifier: Modifier = Modifier
 ) {
     val tokens = ScopedUiTokens.current
-    val shape = RoundedCornerShape(tokens.radiusLarge)
+    val shape = RoundedCornerShape(tokens.radiusSmall)
+    val colors = AppColors.current
     Column(
         modifier = modifier
             .testTag(testTag)
             .heightIn(min = 104.dp)
             .clip(shape)
-            .background(AppColors.current.cardBg)
-            .border(1.dp, AppColors.current.outlineMedium, shape)
+            .background(colors.cardBg)
+            .border(1.dp, colors.outlineMedium, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -540,30 +542,30 @@ private fun HomeActionTile(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AppColors.current.blueTint),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.blueTint),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = icon,
+                    painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = AppColors.current.brandText,
-                    modifier = Modifier.size(22.dp)
+                    tint = colors.brandText,
+                    modifier = Modifier.size(21.dp)
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                 contentDescription = null,
-                tint = AppColors.current.textMuted,
-                modifier = Modifier.size(18.dp)
+                tint = colors.brandText,
+                modifier = Modifier.size(16.dp)
             )
         }
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = label,
-                color = AppColors.current.textSecondary,
+                color = colors.textSecondary,
                 style = AppTextStyles.label
             )
             if (value.none { it.isWhitespace() }) {
@@ -571,7 +573,7 @@ private fun HomeActionTile(
                 // split it mid-word. Shrink it to fit one line instead.
                 BasicText(
                     text = value,
-                    style = AppTextStyles.cardTitle.copy(color = AppColors.current.textPrimary),
+                    style = AppTextStyles.cardTitle.copy(color = colors.textPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     autoSize = TextAutoSize.StepBased(
@@ -583,7 +585,7 @@ private fun HomeActionTile(
             } else {
                 Text(
                     text = value,
-                    color = AppColors.current.textPrimary,
+                    color = colors.textPrimary,
                     style = AppTextStyles.cardTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -605,7 +607,7 @@ private fun HomeActionTile(
 private fun HomeTipsCard(modifier: Modifier = Modifier) {
     val tokens = ScopedUiTokens.current
     val colors = AppColors.current
-    val shape = RoundedCornerShape(tokens.radiusLarge)
+    val shape = RoundedCornerShape(tokens.radiusSmall)
     val tips = listOf(
         Icons.Rounded.BatteryChargingFull to tr(
             "Make sure the battery is charged, or plug in a charger.",
@@ -693,6 +695,7 @@ private fun HomeTipRow(
             text = text,
             color = colors.textPrimary,
             style = AppTextStyles.bodyCompact,
+            textAlign = TextAlign.Justify,
             modifier = Modifier.weight(1f)
         )
     }
@@ -911,7 +914,8 @@ private fun HomeSettingsSheetContent(
     uiLanguage: UiLanguage,
     onUiLanguageChange: (UiLanguage) -> Unit,
     onOpenPerformanceProfile: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onChangeUser: (() -> Unit)?
 ) {
     val tokens = ScopedUiTokens.current
     val context = LocalContext.current
@@ -921,13 +925,15 @@ private fun HomeSettingsSheetContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = tokens.spaceLarge, end = 4.dp, top = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Spacer(Modifier.width(tokens.touchTarget))
             Text(
                 text = title,
                 color = AppColors.current.textPrimary,
                 style = AppTextStyles.sectionTitle,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() }
@@ -1018,6 +1024,17 @@ private fun HomeSettingsSheetContent(
                     onAction = onOpenPerformanceProfile
                 )
             }
+            if (onChangeUser != null) {
+                HomeSettingsGroup(title = tr("Privacy", "Privasi")) {
+                    HomeSettingsRow(
+                        icon = null,
+                        title = tr("Change user / age group", "Ganti pengguna / kelompok usia"),
+                        subtitle = tr("Reset the remembered choice before someone else uses this phone.", "Hapus pilihan tersimpan sebelum HP dipakai orang lain."),
+                        actionLabel = tr("Choose again", "Pilih ulang"),
+                        onAction = onChangeUser
+                    )
+                }
+            }
             HomeSettingsGroup(title = tr("About", "Tentang")) {
                 HomeSettingsRow(
                     icon = null,
@@ -1084,7 +1101,9 @@ private fun HomeSettingsRow(
             Text(
                 text = subtitle,
                 color = AppColors.current.textSecondary,
-                style = AppTextStyles.diagnostic
+                style = AppTextStyles.diagnostic,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
         }
         TextButton(

@@ -201,7 +201,9 @@ internal fun SecurityChecklistItem(
                     text = detail,
                     color = AppColors.current.textMuted,
                     fontSize = 10.sp,
-                    lineHeight = 14.sp
+                    lineHeight = 14.sp,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

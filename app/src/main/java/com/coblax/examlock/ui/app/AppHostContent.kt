@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -312,6 +313,14 @@ internal fun AppHostRuntimeContent(
         ViewModelProvider(activity)[AdminFlowViewModel::class.java]
     }
     val adminFlowUiState by adminFlowViewModel.uiState.collectAsState()
+    var previousPrivacyScreen by remember { mutableStateOf(adminFlowUiState.currentScreen) }
+    LaunchedEffect(adminFlowUiState.currentScreen) {
+        val previous = previousPrivacyScreen
+        previousPrivacyScreen = adminFlowUiState.currentScreen
+        if (adminFlowUiState.currentScreen == AppScreen.Home && previous != AppScreen.Home) {
+            com.coblax.examlock.persistence.UserAgeSession.finishSession(context)
+        }
+    }
     val initialUiLanguage = remember(initialUiLanguageOverride) {
         initialUiLanguageOverride ?: context.readSavedUiLanguage()
     }
@@ -1149,7 +1158,8 @@ internal fun AppHostRuntimeContent(
         LocalLowRamProfile provides lowRamProfile,
         LocalDeviceCompatibilityProfile provides deviceCompatibilityProfile,
         LocalTelegramDiagnosticsEnabled provides
-            (BuildConfig.REMOTE_DIAGNOSTICS_ENABLED && homeAdminSettings.telegramDiagnosticsEnabled)
+            (BuildConfig.REMOTE_DIAGNOSTICS_ENABLED && homeAdminSettings.telegramDiagnosticsEnabled &&
+                com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices)
     ) {
         BackHandler(enabled = adminFlowUiState.currentScreen == AppScreen.CustomQrAdmin) {
             adminFlowViewModel.dispatch(AdminFlowUiAction.CloseCustomQrAdmin)
@@ -1205,7 +1215,8 @@ internal fun AppHostRuntimeContent(
                     directLinkLabel = directLinkLabel,
                     onSecretTap = { registerSecretTap() },
                     onOpenPerformanceProfile = { showPerformanceProfileDialog = true },
-                    showDeferredChrome = showDeferredHomeChrome
+                    showDeferredChrome = showDeferredHomeChrome,
+                    onChangeUser = { com.coblax.examlock.persistence.UserAgeSession.reset(context) }
                 )
             } else {
                 AppNonHomeRouteHost(
@@ -1231,6 +1242,7 @@ internal fun AppHostRuntimeContent(
                     },
                     onExamExit = {
                         activeExamPayload = null
+                        com.coblax.examlock.persistence.UserAgeSession.finishSession(context)
                         adminFlowViewModel.dispatch(AdminFlowUiAction.SetCurrentScreen(AppScreen.Home))
                     },
                     onMissingExamPayload = {
@@ -1546,6 +1558,7 @@ internal fun AppHostRuntimeContent(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     lineHeight = 16.sp,
+                                    textAlign = TextAlign.Justify,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                 )
                             }

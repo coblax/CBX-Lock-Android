@@ -260,6 +260,8 @@ internal fun AdminToggleRow(
             )
             Text(
                 text = description,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth(),
                 color = AppColors.current.textSecondary,
                 fontSize = 11.sp,
                 lineHeight = 14.sp
@@ -305,6 +307,8 @@ internal fun StatusBanner(
     ) {
         Text(
             text = message,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth(),
             color = textColor,
             fontSize = 13.sp,
             lineHeight = 18.sp
@@ -473,7 +477,8 @@ internal fun GeneratedQrCard(
             ),
             color = AppColors.current.textSecondary,
             fontSize = 14.sp,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.fillMaxWidth()
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -774,7 +779,7 @@ internal fun ActionButton(
                     },
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    textAlign = TextAlign.Start,
+                    textAlign = TextAlign.Justify,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

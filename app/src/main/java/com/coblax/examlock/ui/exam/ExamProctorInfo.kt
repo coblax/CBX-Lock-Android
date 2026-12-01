@@ -1,6 +1,8 @@
 package com.coblax.examlock.ui.exam
 
+import android.app.ActivityManager
 import android.os.Build
+import android.os.StatFs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,19 +30,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.webkit.WebViewCompat
 import com.coblax.examlock.BuildConfig
 import com.coblax.examlock.ExamParticipantContext
+import com.coblax.examlock.LocalLowRamProfile
 import com.coblax.examlock.i18n.LocalUiLanguage
 import com.coblax.examlock.i18n.localized
 import com.coblax.examlock.i18n.tr
+import com.coblax.examlock.lowRamProfileTierName
 import com.coblax.examlock.model.NetworkReadinessVerdict
 import com.coblax.examlock.model.UiLanguage
+import com.coblax.examlock.runtime.formatBytesToReadable
 import com.coblax.examlock.ui.dialog.AppAlertAction
 import com.coblax.examlock.ui.dialog.AppAlertDialogContent
+import com.coblax.examlock.ui.dialog.AppAlertStyle
 import com.coblax.examlock.ui.theme.AppColors
 import com.coblax.examlock.ui.theme.AppTextStyles
 import com.coblax.examlock.ui.theme.UiStatusTone
@@ -269,8 +280,6 @@ internal fun buildExamProctorInfoRows(
     state: ExamRuntimeChromeState,
     language: UiLanguage,
     clockText: String,
-    deviceText: String,
-    appVersionText: String,
     site: ExamSiteInfo? = null
 ): List<ExamProctorInfoRow> {
     fun t(english: String, indonesian: String) = localized(language, english, indonesian)
@@ -350,8 +359,6 @@ internal fun buildExamProctorInfoRows(
         add(ExamProctorInfoRow(t("Exam server", "Server ujian"), server, serverTone))
         add(ExamProctorInfoRow(t("Security", "Keamanan"), security, securityTone))
         add(ExamProctorInfoRow(t("Battery", "Baterai"), battery, batteryTone))
-        add(ExamProctorInfoRow(t("Phone", "HP"), deviceText))
-        add(ExamProctorInfoRow("CBX Lock", appVersionText))
     }
 }
 
@@ -372,8 +379,8 @@ internal fun proctorDeviceText(manufacturer: String, model: String, androidRelea
 internal fun ExamProctorInfoOverlay(
     state: ExamRuntimeChromeState,
     onClose: () -> Unit,
+    onRequestRestart: () -> Unit,
     modifier: Modifier = Modifier,
-    onRestartApp: () -> Unit = {},
     probeSite: ((String?) -> Unit) -> Unit = { it(null) }
 ) {
     val language = LocalUiLanguage.current
@@ -398,15 +405,10 @@ internal fun ExamProctorInfoOverlay(
     }
     // Time of day only: it fits one line on a small phone, and it is what a proctor notes.
     val clockFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.ROOT) }
-    val deviceText = remember {
-        proctorDeviceText(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), Build.VERSION.RELEASE.orEmpty())
-    }
     val rows = buildExamProctorInfoRows(
         state = state,
         language = language,
         clockText = clockFormat.format(Date(nowMillis)),
-        deviceText = deviceText,
-        appVersionText = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
         site = siteInfo
     )
 
@@ -427,26 +429,112 @@ internal fun ExamProctorInfoOverlay(
                 "Tunjukkan layar ini ke pengawas jika ada masalah. Ujian tetap berjalan."
             ),
             primaryAction = AppAlertAction(label = tr("Close", "Tutup"), onClick = onClose),
-            // For a white page that shows no error card: what a phone restart would fix,
-            // in seconds. It ends the exam session, hence behind Info and not in the footer.
+            // Recovery is also available when a blank page does not show an error card.
             secondaryActions = listOf(
                 AppAlertAction(
-                    label = tr("Restart app (leaves the exam)", "Mulai ulang aplikasi (keluar ujian)"),
-                    onClick = onRestartApp,
-                    style = com.coblax.examlock.ui.dialog.AppAlertStyle.Destructive
+                    label = tr("Restart app", "Mulai ulang aplikasi"),
+                    onClick = onRequestRestart,
+                    style = AppAlertStyle.Destructive,
+                    outlined = true
                 )
             ),
             modifier = Modifier
                 .align(Alignment.Center)
                 .testTag(ExamRuntimeUiTestTags.ProctorInfoSheet)
                 .pointerInput(Unit) { detectTapGestures { } },
-            extraContent = { ProctorInfoRows(rows) }
+            extraContent = {
+                ProctorInfoRows(rows)
+                ProctorDeviceDetails()
+            }
         )
     }
 }
 
 @Composable
-private fun ProctorInfoRows(rows: List<ExamProctorInfoRow>) {
+internal fun ExamRestartConfirmationOverlay(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // Keep the prompt in the exam window so showing it does not take focus from the exam.
+    val cancel by rememberUpdatedState(onCancel)
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.5f))
+            .pointerInput(Unit) { detectTapGestures { cancel() } },
+        contentAlignment = Alignment.Center
+    ) {
+        AppAlertDialogContent(
+            tone = UiStatusTone.Warning,
+            icon = Icons.Rounded.Refresh,
+            title = tr("Restart app?", "Mulai ulang aplikasi?"),
+            message = tr(
+                "CBX will leave the exam on this device and reopen the app. Open the same exam again to continue.",
+                "CBX akan keluar dari sesi ujian di perangkat ini dan membuka ulang aplikasi. Buka kembali ujian yang sama untuk melanjutkan."
+            ),
+            primaryAction = AppAlertAction(
+                label = tr("Restart", "Mulai ulang"),
+                onClick = onConfirm,
+                style = AppAlertStyle.Destructive
+            ),
+            secondaryActions = listOf(AppAlertAction(tr("Cancel", "Batal"), onCancel)),
+            modifier = Modifier.pointerInput(Unit) { detectTapGestures { } }
+        )
+    }
+}
+
+@Composable
+private fun ProctorDeviceDetails() {
+    val context = LocalContext.current
+    val language = LocalUiLanguage.current
+    val profile = LocalLowRamProfile.current
+    // Device reads are scoped to the open sheet, independently of the exam clock and page probe.
+    val memory = remember(context) {
+        runCatching {
+            context.getSystemService(ActivityManager::class.java)?.let { manager ->
+                ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+            }
+        }.getOrNull()
+    }
+    val webViewVersion = remember(context) {
+        runCatching { WebViewCompat.getCurrentWebViewPackage(context)?.versionName }.getOrNull()
+    }
+    val storage = remember(context) {
+        runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
+    }
+    val rows = remember(language, profile, memory, storage, webViewVersion) {
+        fun t(english: String, indonesian: String) = localized(language, english, indonesian)
+
+        val unavailable = t("Unavailable", "Tidak tersedia")
+        val locale = if (language == UiLanguage.Indonesian) Locale.forLanguageTag("id-ID") else Locale.US
+        fun capacity(availableBytes: Long?, totalBytes: Long?): String {
+            if (availableBytes == null || availableBytes < 0 || totalBytes == null || totalBytes <= 0) {
+                return unavailable
+            }
+            val available = formatBytesToReadable(availableBytes, locale)
+            val total = formatBytesToReadable(totalBytes, locale)
+            return t("$available available out of $total", "$available tersedia dari $total")
+        }
+        listOf(
+            ExamProctorInfoRow("RAM", capacity(memory?.availMem, memory?.totalMem)),
+            ExamProctorInfoRow(
+                "Storage",
+                capacity(storage?.availableBytes, storage?.totalBytes)
+            ),
+            ExamProctorInfoRow(t("Performance profile", "Profil performa"), lowRamProfileTierName(profile)),
+            ExamProctorInfoRow(
+                t("Phone", "HP"),
+                proctorDeviceText(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty(), Build.VERSION.RELEASE.orEmpty())
+            ),
+            ExamProctorInfoRow("WebView", webViewVersion?.takeIf { it.isNotBlank() } ?: unavailable),
+            ExamProctorInfoRow("CBX Lock", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        )
+    }
+    ProctorInfoRows(rows, title = tr("Device details", "Detail perangkat"))
+}
+
+@Composable
+private fun ProctorInfoRows(rows: List<ExamProctorInfoRow>, title: String? = null) {
     val colors = AppColors.current
     Column(
         modifier = Modifier
@@ -456,6 +544,15 @@ private fun ProctorInfoRows(rows: List<ExamProctorInfoRow>) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (title != null) {
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth().semantics { heading() },
+                color = colors.textPrimary,
+                style = AppTextStyles.label.copy(fontWeight = FontWeight.SemiBold),
+                textAlign = TextAlign.Center
+            )
+        }
         rows.forEach { row ->
             val valueColor = when (row.tone) {
                 UiStatusTone.Neutral -> colors.textPrimary

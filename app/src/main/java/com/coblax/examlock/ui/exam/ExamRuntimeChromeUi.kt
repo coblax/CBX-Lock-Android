@@ -14,6 +14,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -22,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.coblax.examlock.ui.theme.AppColors
 import com.coblax.examlock.ui.theme.ScopedUiTokens
@@ -36,32 +39,34 @@ internal fun ExamRuntimeChrome(
     fullscreenLayer: (@Composable BoxScope.() -> Unit)? = null
 ) {
     UpgradeUiScope {
-        ExamRuntimeChromeContent(
-            state = state,
-            actions = actions,
-            modifier = modifier,
-            webViewLayer = webViewLayer,
-            fullscreenLayer = fullscreenLayer
-        )
+        Box(modifier.fillMaxSize()) {
+            ExamRuntimeChromeContent(
+                state = state,
+                actions = actions,
+                webViewLayer = webViewLayer,
+                fullscreenLayer = fullscreenLayer
+            )
+        }
     }
 }
 
 @Composable
-private fun ExamRuntimeChromeContent(
+private fun BoxScope.ExamRuntimeChromeContent(
     state: ExamRuntimeChromeState,
     actions: ExamRuntimeChromeActions,
-    modifier: Modifier,
     webViewLayer: @Composable BoxScope.() -> Unit,
     fullscreenLayer: (@Composable BoxScope.() -> Unit)?
 ) {
     val tokens = ScopedUiTokens.current
     val pageLoading = state.loadingProgress >= 0f && state.loadingProgress < 1f
     var proctorInfoOpen by rememberSaveable { mutableStateOf(false) }
+    var restartConfirmationOpen by remember { mutableStateOf(false) }
     val showProctorInfo = proctorInfoOpen && state.examSessionStarted
-    // Back closes the sheet before the exam's own back handling (page back / exit
-    // prompt) sees it. Registered only while open: the newest back callback wins.
+    val showRestartConfirmation = showProctorInfo && restartConfirmationOpen
     if (showProctorInfo) {
-        BackHandler { proctorInfoOpen = false }
+        BackHandler {
+            if (showRestartConfirmation) restartConfirmationOpen = false else proctorInfoOpen = false
+        }
     }
     // Stays up during a fullscreen custom view too, which is drawn between the bars.
     // The app's own fullscreen hook puts the whole exam page into fullscreen on the
@@ -74,9 +79,10 @@ private fun ExamRuntimeChromeContent(
     )
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .background(AppColors.current.background)
+            .then(if (showRestartConfirmation) Modifier.semantics { hideFromAccessibility() } else Modifier)
     ) {
         if (showRuntimeChrome) {
             ExamRuntimeHeader(
@@ -147,10 +153,7 @@ private fun ExamRuntimeChromeContent(
                 ExamProctorInfoOverlay(
                     state = state,
                     onClose = { proctorInfoOpen = false },
-                    onRestartApp = {
-                        proctorInfoOpen = false
-                        actions.onRestartApp()
-                    },
+                    onRequestRestart = { restartConfirmationOpen = true },
                     probeSite = actions.probeExamSite
                 )
             }
@@ -195,5 +198,19 @@ private fun ExamRuntimeChromeContent(
                 onGoHome = actions.onGoHome
             )
         }
+    }
+
+    if (showRestartConfirmation) {
+        ExamRestartConfirmationOverlay(
+            onCancel = { restartConfirmationOpen = false },
+            onConfirm = {
+                if (restartConfirmationOpen) {
+                    restartConfirmationOpen = false
+                    proctorInfoOpen = false
+                    actions.onRestartApp()
+                }
+            },
+            modifier = Modifier.matchParentSize()
+        )
     }
 }

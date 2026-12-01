@@ -10,16 +10,14 @@ import androidx.compose.runtime.setValue
 import com.coblax.examlock.i18n.localized
 import com.coblax.examlock.isPermissionPromptBlocked
 import com.coblax.examlock.model.DiagnosticEventLevel
-import com.coblax.examlock.runtime.getBluetoothConnectPermission
+import com.coblax.examlock.openBluetoothSettings
 import com.coblax.examlock.runtime.hasFineLocationPermission
 import com.coblax.examlock.runtime.hasLocationPermissionForWifi
-import com.coblax.examlock.runtime.isBluetoothEnabledForExam
-import com.coblax.examlock.runtime.requiresBluetoothExamPermission
 
-/** The location and Bluetooth permission prompts the exam session can raise. */
+/** Location permission prompts and the Bluetooth settings shortcut for the exam. */
 internal class ExamRuntimePermissionLaunchers(
     private val location: ManagedActivityResultLauncher<Array<String>, Map<String, Boolean>>,
-    private val bluetooth: ManagedActivityResultLauncher<String, Boolean>
+    private val bluetooth: () -> Unit
 ) {
     fun launchLocation(permissions: Array<String>) = location.launch(permissions)
 
@@ -30,7 +28,7 @@ internal class ExamRuntimePermissionLaunchers(
         )
     )
 
-    fun launchBluetooth() = bluetooth.launch(getBluetoothConnectPermission())
+    fun launchBluetooth() = bluetooth()
 }
 
 @Composable
@@ -48,8 +46,6 @@ internal fun rememberExamRuntimePermissionLaunchers(
     var securityIssueDialogTitle by core.adminUiState.securityIssueDialogTitle
     var securityIssueDialogMessage by core.adminUiState.securityIssueDialogMessage
     var securityIssueDialogCode by core.adminUiState.securityIssueDialogCode
-    var bluetoothPermissionGranted by core.securityUiState.bluetoothPermissionGranted
-    var bluetoothEnabled by core.securityUiState.bluetoothEnabled
     fun recordAction(
         code: String,
         details: String = "-",
@@ -139,25 +135,8 @@ internal fun rememberExamRuntimePermissionLaunchers(
                 launchLocationSecurityManualRefresh(trigger = "location_permission_quick_fix")
             }
         }
-    val bluetoothPermissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            bluetoothPermissionGranted = granted || !requiresBluetoothExamPermission()
-            bluetoothEnabled = if (bluetoothPermissionGranted) {
-                isBluetoothEnabledForExam(context)
-            } else {
-                false
-            }
-            // Denied twice, Android answers at once without a prompt: "Allow Bluetooth"
-            // looked dead and Start Exam stayed locked with nothing else to try.
-            if (
-                !bluetoothPermissionGranted &&
-                isPermissionPromptBlocked(activity, getBluetoothConnectPermission())
-            ) {
-                showBlockedPermissionDialog(BlockedPermissionKind.Bluetooth)
-            }
-        }
     return ExamRuntimePermissionLaunchers(
         location = locationPermissionLauncher,
-        bluetooth = bluetoothPermissionLauncher
+        bluetooth = { openBluetoothSettings(context) }
     )
 }

@@ -144,6 +144,8 @@ private fun encodeExamStallReport(report: ExamStallReport): JSONObject =
                 .put("pending", JSONArray(report.page.pending))
                 .put("pendingCount", report.page.pendingCount)
                 .put("probeError", report.page.probeError ?: JSONObject.NULL)
+                .put("trigger", report.page.trigger ?: JSONObject.NULL)
+                .put("webViewUpdatedSinceBoot", report.page.webViewUpdatedSinceBoot ?: JSONObject.NULL)
         )
         .put(
             "network",
@@ -181,7 +183,9 @@ private fun decodeExamStallReport(json: JSONObject): ExamStallReport {
             finished = page.optInt("finished"),
             pending = page.optJSONArray("pending").strings(),
             pendingCount = page.optInt("pendingCount"),
-            probeError = page.optNullableString("probeError")
+            probeError = page.optNullableString("probeError"),
+            trigger = page.optNullableString("trigger"),
+            webViewUpdatedSinceBoot = page.optNullableBoolean("webViewUpdatedSinceBoot")
         ),
         network = ExamStallNetworkEvidence(
             transport = network.optString("transport", "-"),

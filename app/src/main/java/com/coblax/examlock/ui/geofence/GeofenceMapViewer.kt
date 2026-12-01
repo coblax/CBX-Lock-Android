@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -96,7 +97,7 @@ internal fun GeofenceMapViewerScreen(
     modifier: Modifier = Modifier
 ) {
     val lowRamProfile = LocalLowRamProfile.current
-    if (lowRamProfile.ultra) {
+    if (lowRamProfile.ultra || !com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices) {
         GeofenceMapViewerTextFallback(
             runtimeStatus = runtimeStatus,
             isRefreshingLocation = isRefreshingLocation,
@@ -410,6 +411,8 @@ internal fun GeofenceMapViewerScreen(
                         "Read-only map. You can inspect the area here, but editing stays in the geofence editor.",
                         "Peta baca-saja. Anda bisa memeriksa area di sini, tetapi pengeditan tetap di editor geofence."
                     ),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Justify,
                     color = AppColors.current.textMuted,
                     fontSize = 9.sp,
                     lineHeight = 11.sp,
@@ -472,6 +475,7 @@ internal fun GeofenceMapViewerScreen(
                             "Current location unavailable. Showing saved exam area only.",
                             "Lokasi saat ini belum tersedia. Menampilkan area ujian tersimpan saja."
                         ),
+                        textAlign = TextAlign.Justify,
                         color = AppColors.current.textPrimary,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -692,6 +696,8 @@ private fun GeofenceMapViewerTextFallback(
                         "Lightweight view — interactive map disabled to save memory on this device.",
                         "Tampilan ringan — peta interaktif dinonaktifkan untuk menghemat memori perangkat ini."
                     ),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Justify,
                     color = AppColors.current.textMuted,
                     fontSize = 9.sp,
                     lineHeight = 11.sp,

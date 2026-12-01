@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.text.Layout
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,6 +14,7 @@ import android.view.WindowManager
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -54,7 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark("activity_on_create_start")
         super.onCreate(savedInstanceState)
-        com.coblax.examlock.runtime.TelegramMessageQueueHolder.initialize(this)
+        com.coblax.examlock.persistence.UserAgeSession.beginSession(this)
         applySavedThemeWindowBackground()
         val lowRamProfile = resolveLowRamProfile(this)
         initialLowRamProfile = lowRamProfile
@@ -282,7 +284,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(shell.background)
         }
 
-        // Header: logo tile, product name and the performance-profile gear.
+        // Header: logo tile, product name and the settings gear.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -302,19 +304,11 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             addView(
                 TextView(this@MainActivity).apply {
-                    text = "CBX Lock"
+                    text = "CBX Exam Lock"
                     setTextColor(shell.textPrimary)
                     textSize = 16f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    maxLines = 1
-                }
-            )
-            addView(
-                TextView(this@MainActivity).apply {
-                    text = "Coblax Exam Lock"
-                    setTextColor(shell.textSecondary)
-                    textSize = 12f
-                    maxLines = 1
+                    maxLines = 2
                 }
             )
         }
@@ -325,13 +319,14 @@ class MainActivity : ComponentActivity() {
                 rightMargin = dp(8)
             }
         )
-        header.addView(createNativePerformanceProfileButton(), LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(createNativeSettingsButton(), LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header, matchWidth())
 
         root.addView(space(dp(24)))
         root.addView(
             TextView(this).apply {
                 text = t("Ready for your exam?", "Siap ujian?")
+                gravity = Gravity.CENTER
                 setTextColor(shell.textStrong)
                 textSize = 24f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -346,6 +341,9 @@ class MainActivity : ComponentActivity() {
                 )
                 setTextColor(shell.textSecondary)
                 textSize = 14f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
+                }
             },
             matchWidth().apply { topMargin = dp(4) }
         )
@@ -399,6 +397,9 @@ class MainActivity : ComponentActivity() {
                     )
                     setTextColor(shell.onAccent)
                     textSize = 14f
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
+                    }
                 }
             )
         }
@@ -423,7 +424,7 @@ class MainActivity : ComponentActivity() {
         // the screen is narrow, like the Compose dashboard.
         val stackTiles = resources.configuration.fontScale > 1.3f ||
             resources.configuration.screenWidthDp < 340
-        fun tile(glyph: String, label: String, value: String, action: String): Pair<View, TextView> {
+        fun tile(iconRes: Int, label: String, value: String, action: String): Pair<View, TextView> {
             val valueView = TextView(this).apply {
                 setTextColor(shell.textStrong)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -433,22 +434,22 @@ class MainActivity : ComponentActivity() {
             val tileView = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 minimumHeight = dp(104)
-                setPadding(dp(14), dp(14), dp(14), dp(14))
-                background = roundedBackground(shell.cardBackground, shell.cardBorder, radiusDp = 20)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundedBackground(shell.cardBackground, shell.cardBorder, radiusDp = 12)
                 isClickable = true
                 setOnClickListener { startComposeContent(action) }
                 addView(
-                    TextView(this@MainActivity).apply {
-                        text = glyph
-                        setTextColor(shell.textPrimary)
-                        textSize = 12f
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        gravity = Gravity.CENTER
-                        background = roundedBackground(shell.glyphTint, Color.TRANSPARENT, radiusDp = 12)
+                    ImageView(this@MainActivity).apply {
+                        setImageResource(iconRes)
+                        setColorFilter(shell.textPrimary)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setPadding(dp(7), dp(7), dp(7), dp(7))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        background = roundedBackground(shell.glyphTint, Color.TRANSPARENT, radiusDp = 8)
                     },
-                    LinearLayout.LayoutParams(dp(40), dp(40))
+                    LinearLayout.LayoutParams(dp(36), dp(36))
                 )
-                addView(space(dp(10)))
+                addView(space(dp(8)))
                 addView(
                     TextView(this@MainActivity).apply {
                         text = label
@@ -461,13 +462,13 @@ class MainActivity : ComponentActivity() {
             return tileView to valueView
         }
         val (directLinkTile, directLinkValue) = tile(
-            glyph = "GO",
+            iconRes = R.drawable.ic_home_saved_exam,
             label = t("Saved exam link", "Link ujian tersimpan"),
             value = "…",
             action = NativeActionDirectLink
         )
         val (adminTile, _) = tile(
-            glyph = "AD",
+            iconRes = R.drawable.ic_home_custom_qr,
             label = t("For admins", "Untuk admin"),
             value = "Custom QR",
             action = NativeActionCustomQrAdmin
@@ -627,19 +628,40 @@ class MainActivity : ComponentActivity() {
         return panel
     }
 
-    private fun createNativePerformanceProfileButton(): View {
+    private fun createNativeSettingsButton(): View {
         val shell = nativeShellPalette()
+        val english = readSavedUiLanguage() == UiLanguage.English
         return TextView(this).apply {
             text = NativePerformanceProfileGear
-            contentDescription = "Buka pengaturan profil performa"
+            contentDescription = if (english) "Settings" else "Pengaturan"
             setTextColor(shell.textPrimary)
             textSize = 18f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             includeFontPadding = false
             background = roundedBackground(shell.chipBackground, shell.cardBorder, radiusDp = 12)
-            setOnClickListener { showNativePerformanceProfileDialog() }
+            setOnClickListener { showNativeSettings() }
         }
+    }
+
+    private fun showNativeSettings() {
+        val english = readSavedUiLanguage() == UiLanguage.English
+        fun t(en: String, id: String) = if (english) en else id
+        AlertDialog.Builder(this)
+            .setTitle(t("Settings", "Pengaturan"))
+            .setItems(
+                arrayOf(t("Performance", "Performa"), t("Change user / age group", "Ganti pengguna / kelompok usia"))
+            ) { _, which ->
+                when (which) {
+                    0 -> showNativePerformanceProfileDialog()
+                    1 -> {
+                        com.coblax.examlock.persistence.UserAgeSession.reset(this)
+                        startComposeContent()
+                    }
+                }
+            }
+            .setNegativeButton(t("Close", "Tutup"), null)
+            .show()
     }
 
     private fun showNativePerformanceProfileDialog() {

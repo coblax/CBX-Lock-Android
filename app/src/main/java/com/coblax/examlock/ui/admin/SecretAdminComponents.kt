@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -327,11 +328,11 @@ internal fun SecretAdminSection(
     modifier: Modifier = Modifier,
     padded: Boolean = true,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    cornerRadius: Dp = ScopedUiTokens.current.radiusLarge,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val tokens = ScopedUiTokens.current
     val colors = AppColors.current
-    val shape = RoundedCornerShape(tokens.radiusLarge)
+    val shape = RoundedCornerShape(cornerRadius)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -386,24 +387,36 @@ internal fun SecretAdminTextField(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     supportingText: String? = null,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    enabled: Boolean = true,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    autoCorrectEnabled: Boolean? = null
 ) {
     val colors = AppColors.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
+        visualTransformation = visualTransformation,
         modifier = modifier.fillMaxWidth(),
         label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         placeholder = placeholder?.let { hint ->
             { Text(text = hint, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         },
         supportingText = supportingText?.let { text ->
-            { Text(text = text, style = AppTextStyles.diagnostic) }
+            {
+                Text(
+                    text = text,
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         },
         textStyle = AppTextStyles.bodyCompact.copy(color = colors.textPrimary),
         singleLine = true,
         shape = RoundedCornerShape(ScopedUiTokens.current.radiusSmall),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = autoCorrectEnabled),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surfaceSoft,
             unfocusedContainerColor = colors.surfaceSoft,
@@ -463,7 +476,9 @@ internal fun SecretAdminSwitchRow(
                 Text(
                     text = description,
                     color = colors.textSecondary,
-                    style = AppTextStyles.diagnostic
+                    style = AppTextStyles.diagnostic,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -506,7 +521,7 @@ internal fun SecretAdminInfoRow(
             style = AppTextStyles.bodyCompact
         )
         if (tone != null) {
-            StatusBadge(label = value.ifBlank { "-" }, tone = tone)
+            StatusBadge(label = value.ifBlank { "-" }, tone = tone, shape = RoundedCornerShape(8.dp))
         } else {
             Text(
                 text = value.ifBlank { "-" },
@@ -553,7 +568,9 @@ internal fun SecretAdminNote(
         Text(
             text = text,
             color = colors.textSecondary,
-            style = AppTextStyles.diagnostic
+            style = AppTextStyles.diagnostic,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -596,6 +613,7 @@ internal fun SecretAdminApplyBar(
             val messageText: @Composable (Modifier) -> Unit = { textModifier ->
                 Text(
                     text = message,
+                    textAlign = TextAlign.Justify,
                     modifier = textModifier,
                     color = if (isError) colors.statusDanger else colors.textSecondary,
                     style = AppTextStyles.diagnostic,

@@ -214,7 +214,7 @@ internal fun diagnosticParityContracts(): List<DiagnosticParityContract> = listO
     DiagnosticParityContract(
         section = DiagnosticSection.Geofence,
         preparationTokens = listOf("Geofence", "permission", "bypass"),
-        telegramTokens = listOf("Geofence bypass state", "Location permission granted", "Current coordinates"),
+        telegramTokens = listOf("Geofence bypass state", "Location permission granted", "Distance from closest center"),
         runtimeDialogTokens = listOf("Location", "violation"),
         eventCodes = listOf("GEOFENCE_RUNTIME_OUTSIDE", "START_EXAM_BLOCKED_GEOFENCE_OUTSIDE")
     ),

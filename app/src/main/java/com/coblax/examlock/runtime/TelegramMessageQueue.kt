@@ -3,6 +3,8 @@ package com.coblax.examlock.runtime
 import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
+import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
+import com.coblax.examlock.persistence.TelegramDestinationStore
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +31,26 @@ internal class TelegramMessageQueue(
         scope = scope
     )
 
-    suspend fun send(token: String, chatId: String, message: String): Result<Unit> {
+    suspend fun send(
+        token: String,
+        chatId: String,
+        message: String,
+        authorizationRevision: Long = TelegramDiagnosticsConsentStore.currentRevision
+    ): Result<Unit> {
+        val canSend = {
+            TelegramDiagnosticsConsentStore.currentRevision == authorizationRevision &&
+                TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(appContext) &&
+                TelegramDiagnosticsConsentStore.isConsentGranted(appContext) &&
+                TelegramDestinationStore.get(appContext).read().credentials.let {
+                    it?.token == token && it.chatId == chatId
+                }
+        }
+        if (!canSend()) return Result.failure(IllegalStateException("Reporting is unavailable for this session."))
         rateLimiter.acquire()
 
-        val result = retryExecutor.execute(token, chatId, message)
+        val result = retryExecutor.execute(token, chatId, message, canSend)
 
-        if (result.isFailure) {
+        if (result.isFailure && canSend()) {
             val entry = QueuedTelegramMessage(
                 id = UUID.randomUUID().toString(),
                 token = token,
@@ -42,7 +58,7 @@ internal class TelegramMessageQueue(
                 message = message,
                 enqueuedAt = System.currentTimeMillis()
             )
-            persistentQueue.enqueue(entry)
+            persistentQueue.enqueue(entry, canSend)
             Log.i(MessageQueueTag, "Message queued for later delivery: ${entry.id}")
         }
 
@@ -78,7 +94,7 @@ internal class TelegramMessageQueue(
 
 /**
  * Singleton holder for the app-wide TelegramMessageQueue instance.
- * Initialize with application context during app startup.
+ * Initialized only after remote diagnostics consent is granted.
  */
 internal object TelegramMessageQueueHolder {
     @Volatile
@@ -87,7 +103,14 @@ internal object TelegramMessageQueueHolder {
     val instance: TelegramMessageQueue
         get() = _instance ?: error("TelegramMessageQueue not initialized. Call initialize() first.")
 
+    fun getOrInitialize(context: Context): TelegramMessageQueue {
+        initialize(context)
+        return instance
+    }
+
     fun initialize(context: Context) {
+        check(TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) &&
+            TelegramDiagnosticsConsentStore.isConsentGranted(context))
         if (_instance == null) {
             synchronized(this) {
                 if (_instance == null) {
@@ -99,6 +122,7 @@ internal object TelegramMessageQueueHolder {
         }
     }
 
+    @Synchronized
     fun shutdown() {
         _instance?.shutdown()
         _instance = null

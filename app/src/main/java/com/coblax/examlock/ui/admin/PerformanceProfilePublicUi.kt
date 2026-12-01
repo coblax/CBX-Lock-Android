@@ -107,7 +107,9 @@ internal fun PublicPerformanceProfileDialog(
                     ),
                     color = AppColors.current.textSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -95,6 +95,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -178,7 +179,10 @@ private fun GeofenceAreaEditorContent(
     val uiLanguage = LocalUiLanguage.current
     val lowRamProfile = LocalLowRamProfile.current
     val scope = rememberCoroutineScope()
-    val mapsApiKey = remember { SecureStrings.mapsApiKey }
+    val externalServicesAllowed = com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices
+    val mapsApiKey = remember(externalServicesAllowed) {
+        if (externalServicesAllowed) SecureStrings.mapsApiKey else ""
+    }
     val canOpenMap = mapsApiKey.isNotBlank() && !lowRamProfile.memoryLow
     val state = rememberGeofenceEditorState(
         shape = shape,
@@ -272,6 +276,10 @@ private fun GeofenceAreaEditorContent(
                     // instead of holding half the screen.
                     MapClosedCard(
                         reason = when {
+                            !externalServicesAllowed -> tr(
+                                "For this age group, edit the exam area using coordinates or the device GPS.",
+                                "Untuk kelompok usia ini, atur area ujian memakai koordinat atau GPS perangkat."
+                            )
                             mapsApiKey.isBlank() -> tr(
                                 "This build has no Google Maps key, so fill in the points by hand or from GPS.",
                                 "Build ini belum punya kunci Google Maps. Isi titik secara manual atau dari GPS."
@@ -619,7 +627,9 @@ private fun ColumnScope.EditorPanelContent(
             )
         },
         color = AppColors.current.textSecondary,
-        style = AppTextStyles.diagnostic
+        style = AppTextStyles.diagnostic,
+        textAlign = TextAlign.Justify,
+        modifier = Modifier.fillMaxWidth()
     )
     Spacer(Modifier.size(ScopedUiTokens.current.spaceXSmall))
 }
@@ -1110,6 +1120,7 @@ private fun MapHint(text: String, modifier: Modifier = Modifier) {
             text = text,
             color = colors.textPrimary,
             style = AppTextStyles.bodyCompact,
+            textAlign = TextAlign.Justify,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
@@ -1131,7 +1142,13 @@ private fun MapClosedCard(reason: String, canOpen: Boolean, onOpen: () -> Unit) 
         ) {
             Icon(Icons.Rounded.Map, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(28.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = reason, color = colors.textPrimary, style = AppTextStyles.bodyCompact)
+                Text(
+                    text = reason,
+                    color = colors.textPrimary,
+                    style = AppTextStyles.bodyCompact,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (canOpen) {
                     OutlinedButton(
                         onClick = onOpen,
@@ -1179,7 +1196,13 @@ private fun StatusLine(notice: String?, issueText: String?, readyText: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(text = text, color = colors.textPrimary, style = AppTextStyles.bodyCompact, modifier = Modifier.weight(1f))
+        Text(
+            text = text,
+            color = colors.textPrimary,
+            style = AppTextStyles.bodyCompact,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -1369,7 +1392,9 @@ private fun SelectedPointEditor(
                     } else {
                         tr("Paste from Google Maps or type latitude, longitude.", "Tempel dari Google Maps atau ketik lintang, bujur.")
                     },
-                    style = AppTextStyles.label
+                    style = AppTextStyles.label,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             // Text, not Decimal: many number pads have no minus key, and Indonesia's
@@ -1474,7 +1499,15 @@ private fun ConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.cardBg,
         title = { Text(title, color = colors.textPrimary, style = AppTextStyles.cardTitle) },
-        text = { Text(message, color = colors.textSecondary, style = AppTextStyles.bodyCompact) },
+        text = {
+            Text(
+                message,
+                color = colors.textSecondary,
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(confirmLabel, color = colors.issueText, style = AppTextStyles.button)

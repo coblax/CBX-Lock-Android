@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -98,7 +99,9 @@ internal fun ScanSourceDialog(
                 text = tr("Choose Scan Source", "Pilih Sumber Scan"),
                 color = AppColors.current.textPrimary,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
+                fontSize = 18.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
 
             // Description
@@ -109,7 +112,9 @@ internal fun ScanSourceDialog(
                 ),
                 color = AppColors.current.textSecondary,
                 fontSize = 13.sp,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
 
             // Camera action card — primary
@@ -231,7 +236,9 @@ internal fun AdminPasswordDialog(
                     Text(
                         text = message,
                         color = AppColors.current.issueText,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Justify,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

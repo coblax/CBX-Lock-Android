@@ -1,77 +1,44 @@
 package com.coblax.examlock.runtime
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.content.ContextCompat
+import android.provider.Settings
 
 
-internal fun getBluetoothConnectPermission(): String = "android.permission.BLUETOOTH_CONNECT"
-
-internal fun requiresBluetoothExamPermission(): Boolean {
-    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-}
+internal fun requiresBluetoothExamPermission(): Boolean = false
 
 internal fun hasBluetoothExamPermission(context: Context): Boolean {
-    return !requiresBluetoothExamPermission() ||
-        ContextCompat.checkSelfPermission(
-            context,
-            getBluetoothConnectPermission()
-        ) == PackageManager.PERMISSION_GRANTED
+    return readBluetoothEnabledSetting(context) != null
 }
 
-internal fun isBluetoothEnabledForExam(context: Context): Boolean {
-    if (!hasBluetoothExamPermission(context)) {
-        return false
-    }
-
+internal fun readBluetoothEnabledSetting(context: Context): Int? {
+    val manager = context.packageManager
+    if (!manager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) &&
+        !manager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
+    ) return 0
     return runCatching {
-        val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
-        val bluetoothAdapter = bluetoothManager?.adapter
-        bluetoothAdapter?.isEnabled == true
-    }.getOrDefault(false)
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BLUETOOTH_ON)
+    }.getOrNull()
 }
 
-internal fun getBluetoothAdapterStateLabel(context: Context): String {
-    val bluetoothManager = context.getSystemService(BluetoothManager::class.java) ?: return "Tidak tersedia"
-    val adapter = bluetoothManager.adapter ?: return "Tidak didukung"
-    return when (adapter.state) {
-        BluetoothAdapter.STATE_OFF -> "OFF"
-        BluetoothAdapter.STATE_TURNING_OFF -> "TURNING_OFF"
-        BluetoothAdapter.STATE_ON -> "ON"
-        BluetoothAdapter.STATE_TURNING_ON -> "TURNING_ON"
+/** Only a confirmed OFF state is safe; inaccessible or invalid settings fail closed. */
+internal fun bluetoothSettingBlocksExam(setting: Int?): Boolean = setting != 0
+
+internal fun isBluetoothEnabledForExam(context: Context): Boolean =
+    bluetoothSettingBlocksExam(readBluetoothEnabledSetting(context))
+
+internal fun getBluetoothAdapterStateLabel(context: Context): String =
+    when (readBluetoothEnabledSetting(context)) {
+        0 -> "OFF"
+        1 -> "ON"
         else -> "UNKNOWN"
     }
-}
 
-@SuppressLint("MissingPermission")
 internal fun getBluetoothConnectedDevicesCount(context: Context): Int? {
-    if (!hasBluetoothExamPermission(context)) {
-        return null
-    }
-
-    val bluetoothManager = context.getSystemService(BluetoothManager::class.java) ?: return null
-    return runCatching {
-        bluetoothManager.getConnectedDevices(BluetoothProfile.GATT).size +
-            bluetoothManager.getConnectedDevices(BluetoothProfile.GATT_SERVER).size +
-            bluetoothManager.getConnectedDevices(BluetoothProfile.HEADSET).size +
-            bluetoothManager.getConnectedDevices(BluetoothProfile.A2DP).size
-    }.getOrNull()
+    // OFF implies no Bluetooth connections. Active-device inventories require extra access.
+    return if (readBluetoothEnabledSetting(context) == 0) 0 else null
 }
 
-@SuppressLint("MissingPermission")
 internal fun isBluetoothA2dpOrHeadsetConnected(context: Context): Boolean? {
-    if (!hasBluetoothExamPermission(context)) {
-        return null
-    }
-
-    val bluetoothManager = context.getSystemService(BluetoothManager::class.java) ?: return null
-    return runCatching {
-        bluetoothManager.getConnectedDevices(BluetoothProfile.A2DP).isNotEmpty() ||
-            bluetoothManager.getConnectedDevices(BluetoothProfile.HEADSET).isNotEmpty()
-    }.getOrNull()
+    return if (readBluetoothEnabledSetting(context) == 0) false else null
 }

@@ -845,12 +845,12 @@ internal fun getCurrentWebViewPackageSummary(context: Context): String {
     return "-"
 }
 
-internal fun formatBytesToReadable(byteCount: Long): String {
+internal fun formatBytesToReadable(byteCount: Long, locale: Locale = Locale.US): String {
     val gigaByte = 1024L * 1024L * 1024L
     val megaByte = 1024L * 1024L
     return when {
-        byteCount >= gigaByte -> String.format(Locale.US, "%.2f GB", byteCount.toDouble() / gigaByte)
-        byteCount >= megaByte -> String.format(Locale.US, "%.0f MB", byteCount.toDouble() / megaByte)
+        byteCount >= gigaByte -> String.format(locale, "%.2f GB", byteCount.toDouble() / gigaByte)
+        byteCount >= megaByte -> String.format(locale, "%.0f MB", byteCount.toDouble() / megaByte)
         else -> "$byteCount B"
     }
 }

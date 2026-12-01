@@ -34,6 +34,7 @@ import com.coblax.examlock.format.formatElapsedDuration
 import com.coblax.examlock.format.formatGeofenceDistance
 import com.coblax.examlock.format.formatLocationFixAge
 import com.coblax.examlock.i18n.diagnosticSectionLabel
+import com.coblax.examlock.i18n.localized
 import com.coblax.examlock.inspectAccessibility
 import com.coblax.examlock.model.DiagnosticEvent
 import com.coblax.examlock.model.DiagnosticSection
@@ -43,6 +44,8 @@ import com.coblax.examlock.model.NetworkReadinessStatus
 import com.coblax.examlock.model.NetworkTimelineEntry
 import com.coblax.examlock.model.NetworkUnstableRuntimeStatus
 import com.coblax.examlock.model.UiLanguage
+import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
+import com.coblax.examlock.persistence.TelegramDestinationStore
 import com.coblax.examlock.resolveExpectedSigningFingerprints
 import com.coblax.examlock.ui.geofence.effectiveCircleCenters
 import com.coblax.examlock.ui.geofence.summarizeCircleCenters
@@ -156,14 +159,25 @@ internal suspend fun sendTelegramSectionReport(
     dpcRuntimeStatus: DpcRuntimeStatus = defaultDpcRuntimeStatus(),
     compactReport: Boolean = false
 ): Result<Unit> {
+    val authorizationRevision = TelegramDiagnosticsConsentStore.currentRevision
     val deliveryResult = withContext(LowRamDispatchers.detectorIo) {
         runCatching {
         require(BuildConfig.REMOTE_DIAGNOSTICS_ENABLED) {
             "Diagnostik jarak jauh dinonaktifkan untuk build ini."
         }
+        require(TelegramDiagnosticsConsentStore.isConsentGranted(context)) {
+            localized(
+                uiLanguage,
+                "Exam diagnostic reporting consent has not been granted.",
+                "Persetujuan pelaporan diagnostik ujian belum diberikan."
+            )
+        }
 
-        val token = SecureStrings.telegramBotToken.trim()
-        val chatId = SecureStrings.telegramBugChatId.trim()
+        val destination = requireNotNull(TelegramDestinationStore.get(context).read().credentials) {
+            "Telegram configuration is unavailable."
+        }
+        val token = destination.token
+        val chatId = destination.chatId
 
         require(token.isNotBlank()) { "Token Telegram belum dikonfigurasi." }
         require(chatId.isNotBlank()) { "Chat ID Telegram belum dikonfigurasi." }
@@ -380,12 +394,13 @@ internal suspend fun sendTelegramSectionReport(
         onSuccess = { delivery ->
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val queue = TelegramMessageQueueHolder.instance
+                    val queue = TelegramMessageQueueHolder.getOrInitialize(context)
                     delivery.chunks.forEach { chunk ->
                         queue.send(
                             token = delivery.token,
                             chatId = delivery.chatId,
-                            message = chunk
+                            message = chunk,
+                            authorizationRevision = authorizationRevision
                         )
                     }
                 }

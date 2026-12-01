@@ -10,10 +10,18 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.coblax.examlock.isWebViewUpdatedSinceBoot
 import com.coblax.examlock.readWebViewCompatibilityStatus
 
 /** No progress at all for this long and the load counts as stalled. */
 internal const val ExamPageStallTimeoutMillis = 60_000L
+
+/**
+ * The exam screen's own check, for a load the watchdog above missed: the footer kept
+ * showing Stop with the progress bar not moving for this long. Longer than the watchdog,
+ * so it only ever catches what the watchdog did not.
+ */
+internal const val ExamPageStuckSafetyNetMillis = 90_000L
 private const val StallProbeAnswerMillis = 1_500L
 
 /** First look for a blank page, then a later one for pages whose failures arrive slowly. */
@@ -55,39 +63,49 @@ internal fun SecureExamWebView.createExamWebViewClient(
     var pageLoadStartedAtElapsedMs = 0L
     val examWebView = this
 
+    // [trigger] is null for the watchdog, or says why the exam screen's safety net had to.
+    fun reportStallFor(view: WebView?, url: String, stalledSeconds: Long, trigger: String?) {
+        // A stalled navigation may be a form submission. Never replay it automatically.
+        // What hung is read before stopping: stopping cancels the hung requests, and a
+        // cancelled request counts as finished in the page's resource timeline.
+        val revisionAtStall = navigationState.revision
+        var reported = false
+        fun reportStall(probe: String?) {
+            if (reported) return
+            reported = true
+            if (navigationState.revision != revisionAtStall) return
+            val stalls = navigationState.noteStall()
+            examWebView.lastStallProbe = probe
+            examWebView.lastStallTrigger = trigger
+            navigationState.fail(url, recoverOnConnection = false)
+            view?.stopLoading()
+            onLoadingProgressChange(view, 1f)
+            val restartPhone = stallNeedsPhoneRestart(probe, isWebViewUpdatedSinceBoot(examWebView.context))
+            onWebViewLoadError(view, examStallErrorDescription(stalls, stalledSeconds, restartPhone))
+        }
+        val probing = examWebView.evaluateExamJavascriptSafely(ExamStallProbeScript) { reportStall(it) }
+        if (probing) {
+            // A renderer too wedged to answer still gets its stall reported.
+            examWebView.postDelayed({ reportStall(null) }, StallProbeAnswerMillis)
+        } else {
+            reportStall(null)
+        }
+    }
+
     fun armStallWatchdog(view: WebView?, url: String) {
         cancelNavigationTimeout()
-        val watchdog = Runnable {
-            // Reaching here means the load made no progress at all for the whole
-            // window (SecureExamWebView.onNavigationProgress restarts the timer
-            // while the page is still downloading), so this really is a stall.
-            // A stalled navigation may be a form submission. Never replay it automatically.
-            // What hung is read before stopping: stopping cancels the hung requests, and a
-            // cancelled request counts as finished in the page's resource timeline.
-            val revisionAtStall = navigationState.revision
-            var reported = false
-            fun reportStall(probe: String?) {
-                if (reported) return
-                reported = true
-                if (navigationState.revision != revisionAtStall) return
-                val stalls = navigationState.noteStall()
-                examWebView.lastStallProbe = probe
-                navigationState.fail(url, recoverOnConnection = false)
-                view?.stopLoading()
-                onLoadingProgressChange(view, 1f)
-                onWebViewLoadError(view, examStallErrorDescription(stalls, loadingTimeoutMs / 1000))
-            }
-            val probing = examWebView.evaluateExamJavascriptSafely(ExamStallProbeScript) { reportStall(it) }
-            if (probing) {
-                // A renderer too wedged to answer still gets its stall reported.
-                examWebView.postDelayed({ reportStall(null) }, StallProbeAnswerMillis)
-            } else {
-                reportStall(null)
-            }
-        }
+        // Reaching the runnable means the load made no progress at all for the whole
+        // window (SecureExamWebView.onNavigationProgress restarts the timer while the
+        // page is still downloading), so this really is a stall.
+        val watchdog = Runnable { reportStallFor(view, url, loadingTimeoutMs / 1000, trigger = null) }
         scheduleNavigationTimeout(watchdog, loadingTimeoutMs)
     }
     onMainFrameRequested = { url -> armStallWatchdog(examWebView, url) }
+    reportStuckPage = { trigger ->
+        cancelNavigationTimeout()
+        val url = navigationState.currentUrl ?: requestedExamUrl ?: examWebView.url.orEmpty()
+        reportStallFor(examWebView, url, ExamPageStuckSafetyNetMillis / 1000, trigger)
+    }
 
     fun failMainFrameWithCertificate(view: WebView?, url: String?, message: String) {
         navigationState.fail(url, recoverOnConnection = false)

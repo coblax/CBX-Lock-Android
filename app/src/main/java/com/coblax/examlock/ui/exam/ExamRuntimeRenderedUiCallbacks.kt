@@ -173,7 +173,10 @@ internal class ExamRuntimeRenderedUiCallbacks(
         val attempt = webView.navigationState.consecutiveStalls
         val pageHost = stallLookupHost(webView.navigationState.failedUrl ?: webView.url)
         // Read by the client just before it stopped the page; null if the page never answered.
-        val page = parseExamStallProbe(webView.lastStallProbe)
+        val page = parseExamStallProbe(webView.lastStallProbe).copy(
+            trigger = webView.lastStallTrigger,
+            webViewUpdatedSinceBoot = com.coblax.examlock.isWebViewUpdatedSinceBoot(webView.context)
+        )
         val stalledAt = System.currentTimeMillis()
         componentActivity.lifecycleScope.launch {
             val hosts = (listOfNotNull(pageHost) + page.pendingHosts).distinct()
@@ -247,6 +250,8 @@ internal class ExamRuntimeRenderedUiCallbacks(
 
     fun onConfirmPendingSection(section: DiagnosticSection) {
         adminUiState.pendingSection.value = null
+        com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.grantManualConsent(componentActivity)
+        com.coblax.examlock.runtime.TelegramMessageQueueHolder.initialize(componentActivity)
         launchTelegramSectionReport(section)
     }
 

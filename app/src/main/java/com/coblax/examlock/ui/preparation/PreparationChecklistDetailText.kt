@@ -104,20 +104,18 @@ internal fun buildPreparationChecklistDetailText(
     val bluetoothDetail = if (shouldBuildFor(PreparationCategory.DeviceSetup)) preparationDetailOrNull(
         english = {
         "Checked:\n" +
-            "- Permission BLUETOOTH_CONNECT (Android 12+)\n" +
-            "- Bluetooth adapter enabled state\n" +
-            "- Listener for BluetoothAdapter.ACTION_STATE_CHANGED during exam\n" +
+            "- Bluetooth on/off status from Android system settings\n" +
+            "- System setting observer and a one-second runtime recheck\n" +
             "Impact:\n" +
-            "- Start blocked if permission missing or Bluetooth enabled\n" +
+            "- Start blocked if Bluetooth is enabled or its state cannot be verified\n" +
             "- If enabled during exam -> violation + alarm"
         },
         indonesian = {
         "Dicek:\n" +
-            "- Izin BLUETOOTH_CONNECT (Android 12+)\n" +
-            "- Status adapter Bluetooth\n" +
-            "- Listener BluetoothAdapter.ACTION_STATE_CHANGED saat ujian\n" +
+            "- Status hidup/mati Bluetooth dari pengaturan sistem Android\n" +
+            "- Pemantauan perubahan pengaturan dan pemeriksaan ulang setiap detik\n" +
             "Dampak:\n" +
-            "- Mulai ujian diblokir jika izin belum ada atau Bluetooth aktif\n" +
+            "- Mulai ujian diblokir jika Bluetooth aktif atau statusnya belum dapat dipastikan\n" +
             "- Jika aktif saat ujian -> pelanggaran + alarm"
         }
     ) else null

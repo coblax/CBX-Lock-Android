@@ -92,7 +92,7 @@ internal enum class GeofenceMapType(val googleMapType: Int) {
 // Legacy Places init is intentionally kept to preserve existing editor/search behavior.
 @Suppress("DEPRECATION")
 internal fun initializePlacesLegacy(context: Context, mapsApiKey: String) {
-    if (mapsApiKey.isBlank()) {
+    if (mapsApiKey.isBlank() || !com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices) {
         return
     }
     if (!Places.isInitialized()) {
@@ -106,7 +106,7 @@ internal fun ensurePlacesSdkReady(
     context: Context,
     mapsApiKey: String
 ): PlacesClient? {
-    if (mapsApiKey.isBlank()) {
+    if (mapsApiKey.isBlank() || !com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices) {
         return null
     }
     return runCatching {
@@ -247,6 +247,9 @@ internal suspend fun searchMapLocations(
     query: String,
     sessionToken: AutocompleteSessionToken
 ): MapSearchLookupResult {
+    if (!com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices) {
+        return MapSearchLookupResult(results = emptyList(), usedFallback = false)
+    }
     var placesFailure: Throwable? = null
     if (placesClient != null) {
         val placesResults = runCatching {

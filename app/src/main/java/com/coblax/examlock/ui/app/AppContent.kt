@@ -115,6 +115,16 @@ internal fun AppContent(
     }
 
     COBLAXEXAMLOCKTheme(themeMode = shellThemeMode) {
+        if (com.coblax.examlock.persistence.UserAgeSession.group ==
+            com.coblax.examlock.persistence.UserAgeGroup.Unknown
+        ) {
+            CompositionLocalProvider(LocalUiLanguage provides shellUiLanguage) {
+                com.coblax.examlock.ui.dialog.UserAgeGate { group, rememberOnDevice ->
+                    com.coblax.examlock.persistence.UserAgeSession.select(context, group, rememberOnDevice)
+                }
+            }
+            return@COBLAXEXAMLOCKTheme
+        }
         if (lowRamProfile.deferHeavyUi && !startRuntime) {
             remember {
                 StartupTrace.mark("home_compose_start", "shell=survival")
@@ -197,7 +207,8 @@ internal fun AppContent(
                         }
                     },
                     onOpenPerformanceProfile = { showPerformanceProfileDialog = true },
-                    showDeferredChrome = shellShowDeferredChrome
+                    showDeferredChrome = shellShowDeferredChrome,
+                    onChangeUser = { com.coblax.examlock.persistence.UserAgeSession.reset(context) }
                 )
 
                 if (showPerformanceProfileDialog) {

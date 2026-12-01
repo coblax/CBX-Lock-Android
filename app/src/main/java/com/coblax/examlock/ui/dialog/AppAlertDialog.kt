@@ -80,7 +80,8 @@ internal data class AppAlertAction(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val loading: Boolean = false,
-    val style: AppAlertStyle = AppAlertStyle.Default
+    val style: AppAlertStyle = AppAlertStyle.Default,
+    val outlined: Boolean = false
 )
 
 /** One "label: value" line inside the collapsible technical details. */
@@ -233,7 +234,8 @@ internal fun AppAlertDialogContent(
                     text = message,
                     color = colors.textSecondary,
                     style = AppTextStyles.bodyCompact,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 extraContent?.invoke()
                 if (!nextStep.isNullOrBlank()) {
@@ -263,7 +265,9 @@ internal fun AppAlertDialogContent(
                             Text(
                                 text = nextStep,
                                 color = colors.textPrimary,
-                                style = AppTextStyles.bodyCompact
+                                style = AppTextStyles.bodyCompact,
+                                textAlign = TextAlign.Justify,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -399,7 +403,7 @@ private fun AppAlertButtons(
             } else {
                 colors.brandText
             }
-            if (primaryAction == null) {
+            if (primaryAction == null || action.outlined) {
                 OutlinedButton(
                     onClick = action.onClick,
                     enabled = action.enabled && !action.loading,

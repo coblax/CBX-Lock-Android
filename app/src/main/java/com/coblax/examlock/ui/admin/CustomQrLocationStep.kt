@@ -137,7 +137,9 @@ internal fun CustomQrLocationStep(
                     "Pilih di mana siswa boleh mengerjakan ujian ini."
                 ),
                 color = colors.textSecondary,
-                style = AppTextStyles.bodyCompact
+                style = AppTextStyles.bodyCompact,
+                textAlign = TextAlign.Justify,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -170,7 +172,9 @@ internal fun CustomQrLocationStep(
                         )
                     },
                     color = colors.textSecondary,
-                    style = AppTextStyles.bodyCompact
+                    style = AppTextStyles.bodyCompact,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 LocationSummary(draft = draft, shape = shape, points = points)
                 Row(
@@ -226,7 +230,9 @@ internal fun CustomQrLocationStep(
                 Text(
                     tr("The area for this QR will be empty.", "Area untuk QR ini akan kosong."),
                     color = colors.textSecondary,
-                    style = AppTextStyles.bodyCompact
+                    style = AppTextStyles.bodyCompact,
+                    textAlign = TextAlign.Justify,
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -359,7 +365,13 @@ private fun LocationSummary(draft: CustomQrDraftState, shape: GeofenceShapeType,
 private fun LocationNote(icon: ImageVector, tint: Color, text: String) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(text = text, color = AppColors.current.textPrimary, style = AppTextStyles.bodyCompact, modifier = Modifier.weight(1f))
+        Text(
+            text = text,
+            color = AppColors.current.textPrimary,
+            style = AppTextStyles.bodyCompact,
+            textAlign = TextAlign.Justify,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

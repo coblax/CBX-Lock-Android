@@ -144,11 +144,23 @@ internal suspend fun prepareCleanExamWebViewSessionForStart(
         else ->
             localized(uiLanguage, "Cause: $failureDetails", "Penyebab: $failureDetails")
     }
-    val userMessage = localized(
-        uiLanguage,
-        "The app could not clear the previous WebView session data yet. $failureCause Retry Start Exam Mode. If this keeps happening, close and reopen the app.",
-        "Aplikasi belum bisa membersihkan data sesi WebView sebelumnya. $failureCause Coba lagi Mulai Ujian. Jika tetap gagal, tutup lalu buka ulang aplikasi."
-    )
+    // A browser engine that does not answer right after a WebView update the phone has not
+    // been restarted for is the webview_zygote failure: only a real phone restart clears it.
+    val restartPhone = failureDetails.contains("webview", ignoreCase = true) &&
+        com.coblax.examlock.isWebViewUpdatedSinceBoot(context) == true
+    val userMessage = if (restartPhone) {
+        localized(
+            uiLanguage,
+            "The app could not clear the previous WebView session data yet. $failureCause The phone's browser (Android System WebView) was updated and the phone has not been restarted since. Press and hold the power button, choose Restart, then start the exam again. Turning the screen off is not enough.",
+            "Aplikasi belum bisa membersihkan data sesi WebView sebelumnya. $failureCause Mesin browser HP (Android System WebView) baru diperbarui dan HP belum dimulai ulang sejak itu. Tekan dan tahan tombol daya, pilih Mulai ulang, lalu mulai ujian lagi. Mematikan layar saja tidak cukup."
+        )
+    } else {
+        localized(
+            uiLanguage,
+            "The app could not clear the previous WebView session data yet. $failureCause Retry Start Exam Mode. If this keeps happening, close and reopen the app.",
+            "Aplikasi belum bisa membersihkan data sesi WebView sebelumnya. $failureCause Coba lagi Mulai Ujian. Jika tetap gagal, tutup lalu buka ulang aplikasi."
+        )
+    }
     recordAction("WEBVIEW_SESSION_RESET_FAILED", failureDetails, DiagnosticEventLevel.ERROR)
     flowUiState.webViewSessionResetError.value = userMessage
     adminUiState.securityIssueDialogCode.value = null

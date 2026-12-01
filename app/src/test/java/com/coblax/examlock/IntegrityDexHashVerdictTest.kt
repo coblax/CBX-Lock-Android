@@ -61,6 +61,23 @@ class IntegrityDexHashVerdictTest {
     }
 
     @Test
+    fun verifiedPlayProcessingCanAccountForADifferentDex() {
+        val verdict = IntegrityGuard.resolveDexHashVerdict(hash, hash.reversed(), true) { true }
+        assertNull(verdict.issue)
+        assertTrue(verdict.verifiedPlayApk)
+    }
+
+    @Test
+    fun playVerificationOnlyRunsOnAnActualMismatch() {
+        for ((expected, actual) in listOf(hash to hash, "" to hash, hash to "")) {
+            val verdict = IntegrityGuard.resolveDexHashVerdict(expected, actual, true) {
+                error("Unexpected Play signature verification")
+            }
+            assertFalse(verdict.verifiedPlayApk)
+        }
+    }
+
+    @Test
     fun matchingHashesRaiseNothing() {
         val verdict = IntegrityGuard.resolveDexHashVerdict(
             expectedHash = hash,

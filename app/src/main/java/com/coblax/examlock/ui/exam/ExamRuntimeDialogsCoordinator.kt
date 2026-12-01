@@ -84,12 +84,14 @@ internal fun ExamRuntimeDialogsCoordinator(
             title = tr("Send diagnostics?", "Kirim diagnostik?"),
             message = localized(
                 uiLanguage,
-                "Send diagnostics for $sectionLabel to Telegram?",
-                "Kirim diagnostik $sectionLabel ke Telegram?"
+                "Send $sectionLabel diagnostics (device model & OS, exam security status, relevant security package indicators, one-way clipboard hash without clipboard text, and exam-area distance without GPS coordinates or Wi-Fi SSID/BSSID) to the school's proctor channel via Telegram?",
+                "Kirim diagnostik $sectionLabel (tipe perangkat & OS, status keamanan ujian, indikator paket keamanan terkait, hash satu arah clipboard tanpa isi teks clipboard, serta jarak area ujian tanpa koordinat GPS maupun Wi-Fi SSID/BSSID) ke kanal pengawas sekolah melalui Telegram?"
             ),
-            dismissible = true,
-            onDismissRequest = onDismissPendingSection,
-            primaryAction = AppAlertAction(tr("Send", "Kirim"), { onConfirmPendingSection(section) }),
+            dismissible = false,
+            primaryAction = AppAlertAction(
+                tr("Agree & send", "Setuju & kirim"),
+                { onConfirmPendingSection(section) }
+            ),
             secondaryActions = listOf(AppAlertAction(tr("Cancel", "Batal"), onDismissPendingSection))
         )
     }
@@ -253,7 +255,7 @@ private fun StartExamPreflightDialog(
                         ),
                         color = AppColors.current.textSecondary,
                         style = AppTextStyles.diagnostic,
-                        textAlign = TextAlign.Center,
+                        textAlign = TextAlign.Justify,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

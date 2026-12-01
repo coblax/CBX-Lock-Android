@@ -51,7 +51,11 @@ object IntegrityGuard {
      * [issue] is an enforced tamper signal; [unreadable] means the check could not run
      * and is reported without blocking.
      */
-    internal data class DexHashVerdict(val issue: String?, val unreadable: Boolean)
+    internal data class DexHashVerdict(
+        val issue: String?,
+        val unreadable: Boolean,
+        val verifiedPlayApk: Boolean = false
+    )
 
     /**
      * A blank comparison used to be skipped silently, so the cheapest way past this
@@ -67,15 +71,17 @@ object IntegrityGuard {
     internal fun resolveDexHashVerdict(
         expectedHash: String,
         actualHash: String,
-        enforceMissingReference: Boolean
+        enforceMissingReference: Boolean,
+        verifyPlayApk: () -> Boolean = { false }
     ): DexHashVerdict = when {
         expectedHash.isBlank() -> DexHashVerdict(
             issue = "dex_hash_reference_missing".takeIf { enforceMissingReference },
             unreadable = false
         )
         actualHash.isBlank() -> DexHashVerdict(issue = null, unreadable = true)
-        expectedHash != actualHash -> DexHashVerdict(issue = "dex_hash_mismatch", unreadable = false)
-        else -> DexHashVerdict(issue = null, unreadable = false)
+        expectedHash == actualHash -> DexHashVerdict(issue = null, unreadable = false)
+        verifyPlayApk() -> DexHashVerdict(issue = null, unreadable = false, verifiedPlayApk = true)
+        else -> DexHashVerdict(issue = "dex_hash_mismatch", unreadable = false)
     }
 
     /**
@@ -107,7 +113,12 @@ object IntegrityGuard {
             expectedHash = expectedHash,
             actualHash = actualHash,
             enforceMissingReference = !BuildConfig.DEBUG
-        )
+        ) {
+            !BuildConfig.DEBUG && PlayApkIntegrity.verify(
+                File(context.packageCodePath), actualHash, SecureStrings.signingFingerprintRelease,
+                Build.VERSION.SDK_INT
+            )
+        }
         dexHashVerdict.issue?.let { issue -> issues.add(issue) }
         val dexHashUnreadable = dexHashVerdict.unreadable
 
@@ -136,6 +147,7 @@ object IntegrityGuard {
         val detailSummary = buildString {
             if (issues.isEmpty()) {
                 append("ok")
+                if (dexHashVerdict.verifiedPlayApk) append(" | play_apk_verified")
                 // Carried so an admin can see the hash check did not run, without it
                 // counting as an issue and refusing the exam.
                 if (dexHashUnreadable) append(" | dex_hash_unreadable")

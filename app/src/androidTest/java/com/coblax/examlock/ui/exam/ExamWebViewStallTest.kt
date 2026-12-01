@@ -92,7 +92,7 @@ class ExamWebViewStallTest {
         }
     }
 
-    private fun open(url: String) {
+    private fun open(url: String, stallTimeoutMillis: Long = 4_000L) {
         composeRule.setContent {
             AndroidView(factory = { context ->
                 SecureExamWebView(context).apply {
@@ -106,7 +106,7 @@ class ExamWebViewStallTest {
                         onWebViewHttpError = { _, _ -> },
                         onWebViewRenderProcessGone = { _, _, _ -> true },
                         onLoadingProgressChange = { _, _ -> },
-                        stallTimeoutMillis = 4_000L
+                        stallTimeoutMillis = stallTimeoutMillis
                     )
                     loadUrl(url)
                 }
@@ -120,6 +120,44 @@ class ExamWebViewStallTest {
         } catch (error: ComposeTimeoutException) {
             throw AssertionError("Expected $count stall(s). Errors: $errors | requests: $requests", error)
         }
+    }
+
+    /**
+     * The Vivo field case: a white page with Stop for minutes and nothing in the stall
+     * history, so the watchdog never fired. When the exam screen sees that, the WebView
+     * reports the stall the watchdog's way, with the screen's reason in the log.
+     */
+    @Test
+    fun aLoadTheWatchdogMissedIsReportedWhenTheScreenAsks() {
+        val port = startServer()
+        open("http://localhost:$port/soal/1", stallTimeoutMillis = 10 * 60_000L)
+        composeRule.waitUntil(30_000) { requests.any { it.startsWith("/app.js") } }
+
+        val trigger = "trigger=screen_check progress=10% watchdog=none committed=yes"
+        composeRule.runOnIdle {
+            val view = webView!!
+            // As if the watchdog had been skipped.
+            view.cancelNavigationTimeout()
+            assertEquals(false, view.navigationWatchdogPending)
+            view.reportStuckPage!!.invoke(trigger)
+        }
+
+        awaitErrors(1)
+        assertTrue(errors.last(), errors.last().endsWith("(STALL: 1)"))
+        composeRule.runOnIdle {
+            assertEquals(trigger, webView!!.lastStallTrigger)
+            assertEquals(listOf("localhost"), parseExamStallProbe(webView!!.lastStallProbe).pendingHosts)
+        }
+    }
+
+    /** The phone-restart advice depends on reading when the WebView was last updated. */
+    @Test
+    fun theWebViewUpdateTimeCanBeRead() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue(
+            "WebView lastUpdateTime unreadable",
+            com.coblax.examlock.isWebViewUpdatedSinceBoot(context) != null
+        )
     }
 
     @Test

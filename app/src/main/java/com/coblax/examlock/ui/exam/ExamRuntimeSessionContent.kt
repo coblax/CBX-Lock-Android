@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.coblax.examlock.AlarmAcknowledgePayload
@@ -19,8 +20,11 @@ import com.coblax.examlock.model.effectiveExamUserAgent
 import com.coblax.examlock.model.NetworkReadinessStatus
 import com.coblax.examlock.openVpnSettings
 import com.coblax.examlock.parseExamParticipantContext
+import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
 import com.coblax.examlock.PreviousExamSessionBreadcrumbCodes
 import com.coblax.examlock.PreviousExamSessionBreadcrumbStore
+import com.coblax.examlock.runtime.TelegramMessageQueueHolder
+import com.coblax.examlock.ui.dialog.TelegramAuditProminentDisclosureDialog
 import com.coblax.examlock.VpnBypassState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -411,15 +415,9 @@ internal fun ExamRuntimeSessionContent(
 
     fun handleExportExamDiagnostics(source: String) = diagnosticExportOps.export(source)
 
-    fun handleStartExam() {
-        if (
-            flowUiState.startExamPreflight.visible.value ||
-            flowUiState.webViewSessionResetInFlight.value ||
-            flowUiState.lockTaskRequestPending.value ||
-            flowUiState.geofenceStartValidationInFlight.value
-        ) {
-            return
-        }
+    var showStartExamAuditDisclosure by rememberSaveable { mutableStateOf(false) }
+
+    fun proceedStartExam() {
         startExamController.showStartExamPreflight()
         writePreviousSessionBreadcrumb(
             code = PreviousExamSessionBreadcrumbCodes.StartPressed,
@@ -428,6 +426,29 @@ internal fun ExamRuntimeSessionContent(
         coroutineScope.launch(examExceptionHandler) {
             startExamController.startExamSession()
         }
+    }
+
+    fun handleStartExam() {
+        if (
+            showStartExamAuditDisclosure ||
+            flowUiState.startExamPreflight.visible.value ||
+            flowUiState.webViewSessionResetInFlight.value ||
+            flowUiState.lockTaskRequestPending.value ||
+            flowUiState.geofenceStartValidationInFlight.value
+        ) {
+            return
+        }
+        if (TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) &&
+            !TelegramDiagnosticsConsentStore.hasAuditDecision(context)
+        ) {
+            showStartExamAuditDisclosure = true
+            recordAction(
+                code = "TELEGRAM_AUDIT_DISCLOSURE_SHOWN",
+                details = "trigger=start_exam"
+            )
+            return
+        }
+        proceedStartExam()
     }
     val footerShieldStatus = resolveExamFooterShieldStatus(
         examGuardArmed = examGuardArmed,
@@ -642,6 +663,34 @@ internal fun ExamRuntimeSessionContent(
             writePreviousSessionBreadcrumb(code = code, details = details)
         }
     )
+    // The WebView's own stall watchdog can be skipped (a Vivo on Android 15 sat on a white
+    // page showing Stop for minutes, nothing in the stall history). What the student sees
+    // decides here: Stop shown and the progress bar not moving for the whole window means
+    // stuck, reported the watchdog's way, so the stall card with Restart app comes up.
+    // Any progress, an error card or a finished load restarts or ends the wait.
+    LaunchedEffect(examSessionStarted, webViewInstance, loadingProgress, webViewErrorMessage == null) {
+        val webView = webViewInstance ?: return@LaunchedEffect
+        val pageLoading = loadingProgress >= 0f && loadingProgress < 1f
+        if (!examSessionStarted || !pageLoading || webViewErrorMessage != null) return@LaunchedEffect
+        delay(ExamPageStuckSafetyNetMillis)
+        // WebView done with a page on screen while the footer still says Stop: only the
+        // footer was behind. Never put a stall card over an exam page that loaded. (An idle
+        // WebView also says 100, so with no page ever committed it is still a stall.)
+        val pageCommitted = webView.navigationState.currentUrl != null
+        if (webView.progress >= 100 && pageCommitted) {
+            recordAction("EXAM_PAGE_LOADING_STATE_RESET", "footer_progress=${(loadingProgress * 100).toInt()}%", DiagnosticEventLevel.INFO)
+            loadingProgress = 1f
+            return@LaunchedEffect
+        }
+        val trigger = examStuckPageTrigger(
+            progressPercent = webView.progress,
+            watchdogPending = webView.navigationWatchdogPending,
+            pageCommitted = pageCommitted
+        )
+        recordAction("EXAM_PAGE_STUCK_SAFETY_NET", trigger, DiagnosticEventLevel.WARNING)
+        webView.reportStuckPage?.invoke(trigger)
+    }
+
     // The pin can end without any event reaching the app (swipe-and-hold to unpin), so the
     // checklist kept saying "ready" until something else redrew it. Poll while preparing.
     var preparationPinActive by remember { mutableStateOf(lockTaskBridge.active()) }
@@ -830,10 +879,39 @@ internal fun ExamRuntimeSessionContent(
         onOpenStaticSecurityAppSettings = { handleOpenAppSettings() },
         onOpenStaticSecurityCastSettings = { handleOpenCastSettings() },
         onRefreshStaticSecurityStatus = { handleRefreshPreparationStatus() },
-        onSendStaticSecurityReport = { section -> launchTelegramSectionReport(section) },
+        onSendStaticSecurityReport = { section ->
+            if (TelegramDiagnosticsConsentStore.isConsentGranted(context)) {
+                launchTelegramSectionReport(section)
+            } else {
+                handleRequestSectionReport(section)
+            }
+        },
         onRefreshNetworkStatus = preparationActions.onRefreshNetworkStatus,
         onOpenAppPermissionSettings = { handleOpenAppPermissionSettings() },
         onCancelPinningActivation = { flowUiState.pinningActivationCancelRequested.value = true },
         modifier = modifier
     )
+    if (showStartExamAuditDisclosure) {
+        TelegramAuditProminentDisclosureDialog(
+            onAgree = {
+                TelegramDiagnosticsConsentStore.grantConsent(context)
+                TelegramMessageQueueHolder.initialize(context)
+                showStartExamAuditDisclosure = false
+                recordAction(
+                    code = "TELEGRAM_AUDIT_DISCLOSURE_ACCEPTED",
+                    details = "trigger=start_exam"
+                )
+                proceedStartExam()
+            },
+            onDecline = {
+                TelegramDiagnosticsConsentStore.continueWithLocalAudit(context)
+                showStartExamAuditDisclosure = false
+                recordAction(
+                    code = "TELEGRAM_AUDIT_DISCLOSURE_DECLINED",
+                    details = "trigger=start_exam"
+                )
+                proceedStartExam()
+            }
+        )
+    }
 }

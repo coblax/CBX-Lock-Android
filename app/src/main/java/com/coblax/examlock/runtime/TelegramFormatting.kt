@@ -43,16 +43,34 @@ import com.coblax.examlock.ui.geofence.summarizePolygonVertices
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import com.coblax.examlock.ui.exam.redactDiagnosticDetail
 import java.nio.charset.StandardCharsets
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.security.MessageDigest
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+
+internal fun redactClipboardSignatureForTelegram(signature: String?): String {
+    val trimmed = signature?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == "-") return "-"
+    if (trimmed == "clipboard_empty") return "clipboard_empty"
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(trimmed.toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { byte -> String.format(Locale.US, "%02x", byte) }
+        .take(16)
+    return "sha256:$digest(len=${trimmed.length})"
+}
+
+internal fun redactTelegramContextText(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == "-") return "-"
+    return redactDiagnosticDetail(trimmed).ifBlank { "-" }
+}
 
 internal fun formatDiagnosticEvent(event: DiagnosticEvent): String {
     val sessionPart = event.sessionElapsedMs?.let { " | session=${it}ms" } ?: ""
-    val detailsPart = event.details.takeIf { it.isNotBlank() && it != "-" }?.let { " | $it" } ?: ""
+    val detailsPart = event.details
+        .takeIf { it.isNotBlank() && it != "-" }
+        ?.let { " | ${redactTelegramContextText(it)}" }
+        ?: ""
     return "${event.timestamp} | ${event.level} | ${event.code} | screen=${event.screen} | app=${event.appElapsedMs}ms$sessionPart$detailsPart"
 }
 
