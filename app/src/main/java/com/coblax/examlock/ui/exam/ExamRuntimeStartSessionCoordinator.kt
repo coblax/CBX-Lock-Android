@@ -666,7 +666,9 @@ private suspend fun runExamRuntimeStartPrechecksBody(
     val bluetoothPermissionReady =
         securityUiState.bluetoothPermissionGranted.value || !requiresBluetoothExamPermission()
     flowUiState.useBuiltInExamKeyboard.value = builtInKeyboardNeeded
-    flowUiState.showBuiltInExamKeyboard.value = builtInKeyboardNeeded
+    // Shown only once the page reports a focused text field (ExamKeyboardBridge); it used
+    // to come up with the exam, over a page nobody had tapped yet.
+    flowUiState.showBuiltInExamKeyboard.value = false
     flowUiState.builtInKeyboardShiftEnabled.value = false
 
     if (!bypassBluetooth) {

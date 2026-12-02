@@ -10,6 +10,8 @@ internal object ExamRuntimeUiTestTags {
     const val Footer = "exam_runtime_footer"
     const val WarningBanner = "exam_runtime_warning_banner"
     const val KeyboardPanel = "exam_runtime_keyboard_panel"
+    const val KeyboardClose = "exam_runtime_keyboard_close"
+    const val KeyboardKeyPrefix = "exam_runtime_keyboard_key_"
     const val ProctorInfoAction = "exam_runtime_proctor_info_action"
     const val ProctorInfoSheet = "exam_runtime_proctor_info_sheet"
     const val StallLog = "exam_runtime_stall_log"

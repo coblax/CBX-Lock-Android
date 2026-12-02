@@ -91,7 +91,9 @@ internal data class ExamRuntimeChromeActions(
     /** Ends the exam session and restarts the app process (after a stall). */
     val onRestartApp: () -> Unit = {},
     /** Runs [ExamSiteInfoProbeScript] on the exam page; null when there is no page. */
-    val probeExamSite: ((String?) -> Unit) -> Unit = { it(null) }
+    val probeExamSite: ((String?) -> Unit) -> Unit = { it(null) },
+    /** The built-in keyboard's close button. */
+    val onDismissKeyboard: () -> Unit = {}
 )
 
 /**

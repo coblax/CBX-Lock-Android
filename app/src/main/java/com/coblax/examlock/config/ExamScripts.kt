@@ -65,8 +65,17 @@ internal val InstallExamKeyboardScript = """
             return null;
         }
 
+        // The field the page has focused right now, if it takes text.
+        function focusedEditable() {
+            return rememberEditable(activeElement());
+        }
+
+        // Where a key press goes: the focused field, else the last one that was. Tapping
+        // the built-in keyboard moves Android's focus off the page, so the last field has
+        // to stay a valid target. It must NOT decide whether the keyboard is shown, or the
+        // keyboard stays up after the student taps an answer or anywhere else.
         function editableElement() {
-            var current = rememberEditable(activeElement());
+            var current = focusedEditable();
             if (current) return current;
             if (supportsTextInput(lastEditableElement) && isConnected(lastEditableElement)) {
                 return lastEditableElement;
@@ -89,7 +98,17 @@ internal val InstallExamKeyboardScript = """
         }
 
         function hasEditableFocus() {
-            return !!editableElement();
+            return !!focusedEditable();
+        }
+
+        // The keyboard's own close button: the page drops focus, so tapping the same field
+        // again reports a focus change and brings the keyboard back.
+        function dismiss() {
+            var element = focusedEditable();
+            lastEditableElement = null;
+            if (element && typeof element.blur === 'function') element.blur();
+            notifyFocus(true);
+            return true;
         }
 
         function insertText(text) {
@@ -342,6 +361,7 @@ internal val InstallExamKeyboardScript = """
             arrowRight: arrowRight,
             enter: enter,
             hasEditableFocus: hasEditableFocus,
+            dismiss: dismiss,
             notifyFocus: notifyFocus
         };
 
@@ -474,6 +494,9 @@ internal const val ExamKeyboardBackspaceScript =
 
 internal const val ExamKeyboardEnterScript =
     "window.__coblaxExamKeyboard && window.__coblaxExamKeyboard.enter();"
+
+internal const val ExamKeyboardDismissScript =
+    "window.__coblaxExamKeyboard && window.__coblaxExamKeyboard.dismiss();"
 
 internal val PickerDialogColorScheme = darkColorScheme(
     primary = LockBlue,

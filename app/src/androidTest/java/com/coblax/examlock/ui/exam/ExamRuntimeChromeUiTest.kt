@@ -451,6 +451,24 @@ class ExamRuntimeChromeUiTest {
         composeRule.runOnIdle { assertEquals(1, refreshCount) }
     }
 
+    @Test
+    fun builtInKeyboardHasACloseButton() {
+        var dismissed = 0
+        composeRule.setContent {
+            COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
+                ExamRuntimeChrome(
+                    state = chromeState(useBuiltInExamKeyboard = true, showBuiltInExamKeyboard = true),
+                    actions = chromeActions(onDismissKeyboard = { dismissed += 1 }),
+                    webViewLayer = { Box(Modifier.fillMaxSize().testTag(WebViewTag)) }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(ExamRuntimeUiTestTags.KeyboardPanel).assertIsDisplayed()
+        composeRule.onNodeWithTag(ExamRuntimeUiTestTags.KeyboardClose).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, dismissed) }
+    }
+
     private fun chromeState(
         hasFullscreenCustomView: Boolean = false,
         useBuiltInExamKeyboard: Boolean = false,
@@ -478,10 +496,12 @@ class ExamRuntimeChromeUiTest {
         onRefresh: () -> Unit = {},
         onShowProctorInfo: () -> Unit = {},
         onRetry: () -> Unit = {},
-        onRestartApp: () -> Unit = {}
+        onRestartApp: () -> Unit = {},
+        onDismissKeyboard: () -> Unit = {}
     ): ExamRuntimeChromeActions {
         return ExamRuntimeChromeActions(
             onRestartApp = onRestartApp,
+            onDismissKeyboard = onDismissKeyboard,
             onRetryLoading = onRetry,
             onRefreshPage = onRefresh,
             onGoHome = {},

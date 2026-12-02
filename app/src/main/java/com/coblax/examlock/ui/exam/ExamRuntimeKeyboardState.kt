@@ -3,6 +3,7 @@ package com.coblax.examlock.ui.exam
 import android.webkit.WebView
 import com.coblax.examlock.buildExamKeyboardInsertScript
 import com.coblax.examlock.config.ExamKeyboardBackspaceScript
+import com.coblax.examlock.config.ExamKeyboardDismissScript
 import com.coblax.examlock.config.ExamKeyboardEnterScript
 import java.util.Locale
 
@@ -38,5 +39,19 @@ internal fun sendBuiltInExamKeyboardEnter(
     hideSystemKeyboard: () -> Unit
 ) {
     webView?.evaluateExamJavascriptSafely(ExamKeyboardEnterScript)
+    hideSystemKeyboard()
+}
+
+/**
+ * The panel's close button. The page drops its focus, which reports back through the
+ * keyboard bridge; the panel is also hidden here in case the page never answers.
+ */
+internal fun dismissBuiltInExamKeyboard(
+    webView: WebView?,
+    hidePanel: () -> Unit,
+    hideSystemKeyboard: () -> Unit
+) {
+    webView?.evaluateExamJavascriptSafely(ExamKeyboardDismissScript)
+    hidePanel()
     hideSystemKeyboard()
 }

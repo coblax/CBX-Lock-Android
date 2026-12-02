@@ -32,7 +32,8 @@ internal fun buildExamRuntimeChromeActionsForSession(
     sendBuiltInKeyboardEnter: () -> Unit,
     toggleBuiltInKeyboardShift: () -> Unit,
     requestAppRestart: () -> Unit = {},
-    probeExamSite: ((String?) -> Unit) -> Unit = { it(null) }
+    probeExamSite: ((String?) -> Unit) -> Unit = { it(null) },
+    dismissBuiltInKeyboard: () -> Unit = {}
 ): ExamRuntimeChromeActions {
     return ExamRuntimeChromeActions(
         onRetryLoading = {
@@ -137,6 +138,10 @@ internal fun buildExamRuntimeChromeActionsForSession(
         onShiftToggle = {
             markTrustedRuntimeChromeAction("built_in_keyboard_shift")
             toggleBuiltInKeyboardShift()
+        },
+        onDismissKeyboard = {
+            markTrustedRuntimeChromeAction("built_in_keyboard_dismiss")
+            dismissBuiltInKeyboard()
         },
         onRestartApp = {
             markTrustedRuntimeChromeAction("app_restart")

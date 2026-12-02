@@ -236,6 +236,14 @@ internal fun ExamRuntimeSessionContent(
         sendBuiltInExamKeyboardEnter(webViewInstance, { hideSystemKeyboard() })
     }
 
+    fun dismissBuiltInKeyboard() {
+        dismissBuiltInExamKeyboard(
+            webView = webViewInstance,
+            hidePanel = { showBuiltInExamKeyboard = false },
+            hideSystemKeyboard = { hideSystemKeyboard() }
+        )
+    }
+
     fun handleScreenPinningTransitionInterrupted() = core.handleScreenPinningTransitionInterrupted()
 
     val keyboardBridge: ExamKeyboardBridge = remember {
@@ -560,6 +568,7 @@ internal fun ExamRuntimeSessionContent(
         sendBuiltInKeyboardText = { rawText -> sendBuiltInKeyboardText(rawText) },
         sendBuiltInKeyboardBackspace = { sendBuiltInKeyboardBackspace() },
         sendBuiltInKeyboardEnter = { sendBuiltInKeyboardEnter() },
+        dismissBuiltInKeyboard = { dismissBuiltInKeyboard() },
         toggleBuiltInKeyboardShift = {
             builtInKeyboardShiftEnabled = !builtInKeyboardShiftEnabled
         },

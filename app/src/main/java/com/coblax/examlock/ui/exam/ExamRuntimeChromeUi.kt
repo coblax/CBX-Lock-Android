@@ -171,6 +171,7 @@ private fun BoxScope.ExamRuntimeChromeContent(
                 onEnter = actions.onEnter,
                 onSpace = actions.onSpace,
                 onShiftToggle = actions.onShiftToggle,
+                onDismiss = actions.onDismissKeyboard,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(ExamRuntimeUiTestTags.KeyboardPanel)
