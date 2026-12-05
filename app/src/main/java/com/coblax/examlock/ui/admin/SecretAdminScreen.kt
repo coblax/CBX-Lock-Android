@@ -138,7 +138,9 @@ import com.coblax.examlock.runtime.getRootDetectionDetails
 import com.coblax.examlock.runtime.hasFineLocationPermission
 import com.coblax.examlock.runtime.hasLocationPermissionForWifi
 import com.coblax.examlock.runtime.isLocationServicesEnabled
+import com.coblax.examlock.runtime.CbxReportHub
 import com.coblax.examlock.runtime.LowRamDispatchers
+import com.coblax.examlock.runtime.formatCbxReportStatus
 import com.coblax.examlock.runtime.readExamBatteryStatus
 import com.coblax.examlock.runtime.readExamNetworkStatus
 import com.coblax.examlock.runtime.readNetworkReadinessStatusWithProbe
@@ -1234,6 +1236,17 @@ private fun SecretAdminSetupTab(
                     "Hanya dikirim ke server ujian. Harus sama dengan kunci di server."
                 )
             }
+        )
+        val reportContext = LocalContext.current
+        val reportStatus = remember(draft.cbxReportEnabled) { CbxReportHub.lastStatus(reportContext) }
+        SecretAdminSwitchRow(
+            title = tr("Send reports to the exam server", "Kirim laporan ke server ujian"),
+            description = tr(
+                "Exam events and status go to CBX Exam System only; its admin decides what is stored.",
+                "Kejadian & status ujian hanya dikirim ke CBX Exam System; admin server yang menentukan apa yang disimpan."
+            ) + (reportStatus?.let { "\n" + tr("Last: ", "Terakhir: ") + formatCbxReportStatus(it) } ?: ""),
+            checked = draft.cbxReportEnabled,
+            onCheckedChange = { onDraftChange(draft.copy(cbxReportEnabled = it)) }
         )
         SecretAdminTextField(
             label = tr("Official APK URL", "URL APK resmi"),

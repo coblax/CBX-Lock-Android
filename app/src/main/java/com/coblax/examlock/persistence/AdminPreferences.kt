@@ -25,7 +25,9 @@ import com.coblax.examlock.config.AdminKeyFastExamUrl
 import com.coblax.examlock.config.AdminKeyLowRamProfileOverride
 import com.coblax.examlock.config.AdminKeyOfficialApkUrl
 import com.coblax.examlock.config.AdminKeyShowChecklistDetails
+import com.coblax.examlock.config.AdminKeyCbxReportEnabled
 import com.coblax.examlock.config.AdminKeyTelegramDiagnosticsEnabled
+import com.coblax.examlock.config.DefaultCbxReportEnabled
 import com.coblax.examlock.config.DefaultTelegramDiagnosticsEnabled
 import com.coblax.examlock.config.AdminPreferencesName
 import com.coblax.examlock.config.DefaultExamUserAgent
@@ -197,6 +199,7 @@ internal fun Context.readAdminSettings(): AdminSettings {
         apkIntegrityBypassTampered = apkIntegrityBypassResolution.tampered,
         showChecklistDetails = preferences.getBoolean(AdminKeyShowChecklistDetails, false),
         telegramDiagnosticsEnabled = preferences.getBoolean(AdminKeyTelegramDiagnosticsEnabled, DefaultTelegramDiagnosticsEnabled),
+        cbxReportEnabled = preferences.getBoolean(AdminKeyCbxReportEnabled, DefaultCbxReportEnabled),
         bypassMigrationResetNotice = bypassSnapshot.migrationResetNotice
     )
 }
@@ -285,4 +288,5 @@ private fun SharedPreferences.Editor.putOrdinaryAdminSettings(
         )
         .putBoolean(AdminKeyShowChecklistDetails, settings.showChecklistDetails)
         .putBoolean(AdminKeyTelegramDiagnosticsEnabled, settings.telegramDiagnosticsEnabled)
+        .putBoolean(AdminKeyCbxReportEnabled, settings.cbxReportEnabled)
 }

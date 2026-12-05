@@ -1,0 +1,440 @@
+package com.coblax.examlock.runtime
+
+import android.app.ActivityManager
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Build
+import android.webkit.CookieManager
+import android.webkit.WebView
+import com.coblax.examlock.BuildConfig
+import com.coblax.examlock.LowRamProfile
+import com.coblax.examlock.LowRamTier
+import com.coblax.examlock.config.AdminKeyCbxReportEnabled
+import com.coblax.examlock.config.AdminPreferencesName
+import com.coblax.examlock.config.DefaultCbxReportEnabled
+import com.coblax.examlock.model.DiagnosticEventLevel
+import com.coblax.examlock.ui.exam.ExamHostHeaders
+import com.coblax.examlock.ui.exam.buildExamHostHeaders
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.InputStream
+import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Sends exam events and heartbeats to the school's own CBX Exam System
+ * (`/api/lock/laporan`, contract v1, see CbxReportCore.kt).
+ *
+ * Lives only during an exam session: [attach] when the exam WebView is created, [onDiagnostic] for
+ * every diagnostic event, [detach] when the session is cleared. It never touches the exam itself:
+ * every failure is swallowed, nothing is shown to the student, and the server decides whether
+ * anything is stored (its switch on the Laporan CBX Lock page).
+ *
+ * The request carries the same User-Agent, X-Requested-With, app key header and login cookie as the
+ * exam WebView, so the server checks it exactly like the exam page.
+ */
+internal object CbxReportHub {
+    private const val PrefsName = "cbx_report"
+    private const val KeyQueue = "queue"
+    private const val KeyOrigin = "origin"
+    private const val KeyDeviceId = "device_id"
+    private const val KeyLastStatus = "last_status"
+    private const val ConnectTimeoutMs = 10_000
+    private const val ReadTimeoutMs = 15_000
+    private const val MaxResponseBytes = 16 * 1024
+    private const val NetworkRetryMs = 30_000L
+    private const val FinalFlushTimeoutMs = 5_000L
+
+    private val lock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var wake = Channel<Unit>(Channel.CONFLATED)
+
+    private var appContext: Context? = null
+    private var loopJob: Job? = null
+    private var webViewRef: WeakReference<WebView>? = null
+    private var queue: MutableList<CbxReportEvent> = ArrayList()
+
+    @Volatile private var session: String? = null
+    @Volatile private var origin: String? = null
+    @Volatile private var userAgent: String = ""
+    @Volatile private var hostHeaders: ExamHostHeaders? = null
+    @Volatile private var lowRam: Boolean = false
+    @Volatile private var profileName: String = "normal"
+    @Volatile private var lastPesertaId: Int? = null
+    @Volatile private var sendAll: Boolean = false
+    private var sequence = 0L
+
+    fun isEnabled(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences(AdminPreferencesName, Context.MODE_PRIVATE)
+            .getBoolean(AdminKeyCbxReportEnabled, DefaultCbxReportEnabled)
+
+    /** Called on the main thread right after the exam WebView got its user agent. */
+    fun attach(webView: WebView, examUrl: String, appKey: String, lowRamProfile: LowRamProfile) {
+        runCatching {
+            val context = webView.context.applicationContext
+            if (!isEnabled(context)) {
+                stopLoop()
+                return
+            }
+            val newOrigin = originOf(examUrl) ?: return
+            synchronized(lock) {
+                appContext = context
+                webViewRef = WeakReference(webView)
+                userAgent = webView.settings.userAgentString.orEmpty()
+                hostHeaders = buildExamHostHeaders(examUrl, appKey)
+                lowRam = lowRamProfile.tier != LowRamTier.Normal
+                profileName = lowRamProfile.tier.name.lowercase(Locale.ROOT)
+                // A new WebView of the same running session (renderer restart): keep the session.
+                if (session != null && origin == newOrigin && loopJob?.isActive == true) return
+                val prefs = prefs(context)
+                val stored = if (prefs.getString(KeyOrigin, null) == newOrigin) {
+                    deserializeCbxReportQueue(prefs.getString(KeyQueue, null), System.currentTimeMillis())
+                } else {
+                    emptyList()
+                }
+                // Events of an earlier session without a pesertaId could belong to another student
+                // who used this phone; the server checks the owner of the ones that have it.
+                queue = stored.filter { it.pesertaId != null }.toMutableList()
+                origin = newOrigin
+                session = UUID.randomUUID().toString().replace("-", "").take(16)
+                sequence = 0
+                lastPesertaId = cbxReportPesertaIdFromUrl(examUrl)
+                sendAll = false
+                persistLocked(context)
+            }
+            onDiagnostic(
+                code = "CBX_SESSION_STARTED",
+                details = "profil=$profileName | sdk=${Build.VERSION.SDK_INT}",
+                level = DiagnosticEventLevel.INFO
+            )
+            startLoop()
+        }
+    }
+
+    /** Every diagnostic event of the exam runtime. Cheap: builds one small object, no I/O. */
+    fun onDiagnostic(code: String, details: String, level: DiagnosticEventLevel) {
+        val currentSession = session ?: return
+        runCatching {
+            val event = synchronized(lock) {
+                sequence += 1
+                // Queued even when unmapped: the server may ask for every event (test mode). Unmapped
+                // events are dropped before sending when it does not.
+                buildCbxReportEvent(
+                    code = code,
+                    details = details,
+                    level = level,
+                    session = currentSession,
+                    sequence = sequence,
+                    nowMillis = System.currentTimeMillis(),
+                    pesertaId = lastPesertaId,
+                    sendAll = true
+                )?.also { queue = appendCbxReportQueue(queue, it).toMutableList() }
+            }
+            if (event?.level == "berat") wake.trySend(Unit)
+        }
+    }
+
+    /**
+     * Session cleared (back to menu, exit). Called before the cookies are cleared: the cookie is
+     * captured now and the last events are sent in the background, at most [FinalFlushTimeoutMs].
+     */
+    fun detach(reason: String) {
+        if (session == null) return
+        runCatching {
+            onDiagnostic("CBX_SESSION_ENDED", "alasan=$reason", DiagnosticEventLevel.INFO)
+            val target = origin ?: return
+            val cookie = runCatching { CookieManager.getInstance().getCookie(target + CbxReportPath) }.getOrNull()
+            val pesertaId = lastPesertaId
+            val finalSession = session ?: return
+            stopLoop()
+            scope.launch {
+                withTimeoutOrNull(FinalFlushTimeoutMs) {
+                    sendOnce(target, cookie, CbxReportHeartbeat(finalSession, pesertaId, emptyMap()))
+                }
+                synchronized(lock) { appContext?.let { persistLocked(it) } }
+            }
+        }
+    }
+
+    /** One line for the admin screen: last server answer, queue size, time. */
+    fun lastStatus(context: Context): String? =
+        prefs(context).getString(KeyLastStatus, null)
+
+    // ---- loop ----
+
+    private fun startLoop() {
+        synchronized(lock) {
+            loopJob?.cancel()
+            wake = Channel(Channel.CONFLATED)
+            val mySession = session ?: return
+            loopJob = scope.launch { runLoop(mySession) }
+        }
+    }
+
+    private fun stopLoop() {
+        synchronized(lock) {
+            loopJob?.cancel()
+            loopJob = null
+            session = null
+            webViewRef = null
+        }
+    }
+
+    private suspend fun runLoop(mySession: String) {
+        var discovery: CbxReportDiscovery? = null
+        while (scope.isActive && session == mySession) {
+            val target = origin ?: return
+            if (discovery == null || !discovery.enabled) {
+                val (status, body) = request(target, "GET", null, null) ?: run {
+                    waitFor(NetworkRetryMs); null
+                } ?: continue
+                if (status == 404) {
+                    // Older server without the report API: stay silent for this session.
+                    saveStatus("HTTP 404", 0)
+                    synchronized(lock) { queue.clear() }
+                    return
+                }
+                discovery = parseCbxReportDiscovery(status, body)
+                if (discovery == null) {
+                    saveStatus("HTTP $status", queueSize())
+                    waitFor(NetworkRetryMs)
+                    continue
+                }
+                sendAll = discovery.sendAll
+                if (!discovery.enabled) {
+                    saveStatus("NONAKTIF", 0)
+                    synchronized(lock) { queue.clear() }
+                    waitFor(CbxReportDisabledRecheckMillis)
+                    continue
+                }
+            }
+            val (url, cookie) = readPage()
+            cbxReportPesertaIdFromUrl(url)?.let { lastPesertaId = it }
+            val heartbeat = CbxReportHeartbeat(mySession, lastPesertaId, heartbeatStatus(url))
+            when (val outcome = sendOnce(target, cookie, heartbeat)) {
+                is CbxReportOutcome.Accepted -> {
+                    sendAll = outcome.sendAll
+                    discovery = discovery.copy(heartbeatSeconds = outcome.heartbeatSeconds, sendAll = outcome.sendAll)
+                    if (queueSize() > 0) waitFor(1_000L)
+                    else waitFor(cbxReportHeartbeatMillis(discovery.heartbeatSeconds, lowRam))
+                }
+                is CbxReportOutcome.Disabled -> {
+                    discovery = discovery.copy(enabled = false)
+                    waitFor(outcome.retryAfterMillis)
+                }
+                is CbxReportOutcome.Retry -> waitFor(outcome.retryAfterMillis, wakeable = false)
+                is CbxReportOutcome.DropBatch -> waitFor(1_000L)
+                is CbxReportOutcome.StopSession -> {
+                    synchronized(lock) { queue.clear() }
+                    return
+                }
+                null -> waitFor(NetworkRetryMs)
+            }
+        }
+    }
+
+    /** One POST with the next batch; applies the answer to the queue. Null = network error. */
+    private fun sendOnce(target: String, cookie: String?, heartbeat: CbxReportHeartbeat): CbxReportOutcome? {
+        val context = appContext ?: return null
+        val now = System.currentTimeMillis()
+        val device = device(context)
+        val batch = synchronized(lock) {
+            if (!sendAll) queue.removeAll { it.detail.containsKey("jenisAsli") }
+            cbxReportBatch(queue, now, device, heartbeat)
+        }
+        val body = buildCbxReportBody(now, device, heartbeat, batch)
+        val ids = batch.mapTo(HashSet()) { it.id }
+        val (status, response) = request(target, "POST", body, cookie) ?: run {
+            saveStatus("offline", queueSize())
+            return null
+        }
+        val outcome = parseCbxReportResponse(status, response, ids)
+        synchronized(lock) {
+            when (outcome) {
+                is CbxReportOutcome.Accepted -> queue.removeAll { it.id in outcome.remove }
+                is CbxReportOutcome.DropBatch -> queue.removeAll { it.id in ids }
+                is CbxReportOutcome.Disabled, is CbxReportOutcome.StopSession -> queue.clear()
+                is CbxReportOutcome.Retry -> Unit
+            }
+            persistLocked(context)
+        }
+        val label = when (outcome) {
+            is CbxReportOutcome.Accepted -> "OK ${ids.size}"
+            is CbxReportOutcome.Disabled -> "NONAKTIF"
+            is CbxReportOutcome.Retry -> outcome.code.ifBlank { "HTTP $status" }
+            is CbxReportOutcome.DropBatch -> outcome.code.ifBlank { "HTTP $status" }
+            is CbxReportOutcome.StopSession -> outcome.code
+        }
+        saveStatus(label, queueSize())
+        return outcome
+    }
+
+    private suspend fun waitFor(millis: Long, wakeable: Boolean = true) {
+        if (!wakeable) {
+            delay(millis)
+            return
+        }
+        withTimeoutOrNull(millis) { wake.receive() }
+    }
+
+    // ---- HTTP ----
+
+    /** (status, body) or null on a network error. Same headers as the exam WebView. */
+    private fun request(target: String, method: String, body: String?, cookie: String?): Pair<Int, String?>? =
+        runCatching {
+            val url = target + CbxReportPath
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = ConnectTimeoutMs
+                readTimeout = ReadTimeoutMs
+                useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/json")
+                if (userAgent.isNotBlank()) setRequestProperty("User-Agent", userAgent)
+                appContext?.packageName?.let { setRequestProperty("X-Requested-With", it) }
+                hostHeaders?.takeIf { it.appliesTo(url) }?.headers?.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+            }
+            try {
+                if (body != null) {
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                }
+                val status = connection.responseCode
+                val stream = if (status >= 400) connection.errorStream else connection.inputStream
+                status to stream?.use { readLimited(it) }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+
+    private fun readLimited(input: InputStream): String {
+        val buffer = ByteArray(MaxResponseBytes)
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return String(buffer, 0, total, StandardCharsets.UTF_8)
+    }
+
+    // ---- page, device, status ----
+
+    /** URL and login cookie of the exam page, read on the main thread. */
+    private suspend fun readPage(): Pair<String?, String?> = withContext(Dispatchers.Main) {
+        val url = runCatching { webViewRef?.get()?.url }.getOrNull()
+        val cookie = origin?.let { o ->
+            runCatching { CookieManager.getInstance().getCookie(o + CbxReportPath) }.getOrNull()
+        }
+        url to cookie
+    }
+
+    private fun heartbeatStatus(url: String?): Map<String, Any> {
+        val context = appContext ?: return emptyMap()
+        val out = LinkedHashMap<String, Any>()
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            out["sematan"] = am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        }
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            out["jaringan"] = when {
+                caps == null -> "tidak_ada"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "seluler"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "lain"
+            }
+        }
+        runCatching {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (level in 0..100) out["baterai"] = level
+            out["mengisi"] = bm.isCharging
+        }
+        out["layar"] = if (cbxReportPesertaIdFromUrl(url) != null) "ujian" else "beranda"
+        out["antrean"] = queueSize()
+        return out
+    }
+
+    private fun device(context: Context): CbxReportDevice {
+        val prefs = prefs(context)
+        val id = prefs.getString(KeyDeviceId, null) ?: UUID.randomUUID().toString().replace("-", "").also {
+            prefs.edit().putString(KeyDeviceId, it).apply()
+        }
+        val ramMb = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / (1024 * 1024)
+        }.getOrDefault(0L)
+        val webView = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull().orEmpty()
+        } else {
+            ""
+        }
+        return CbxReportDevice(
+            id = id,
+            app = BuildConfig.VERSION_NAME,
+            appCode = BuildConfig.VERSION_CODE,
+            android = Build.VERSION.RELEASE.orEmpty(),
+            sdk = Build.VERSION.SDK_INT,
+            model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+            webView = webView,
+            ramMb = ramMb.toInt(),
+            profile = profileName
+        )
+    }
+
+    // ---- storage ----
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
+
+    private fun queueSize(): Int = synchronized(lock) { queue.size }
+
+    private fun persistLocked(context: Context) {
+        prefs(context).edit()
+            .putString(KeyOrigin, origin)
+            .putString(KeyQueue, serializeCbxReportQueue(queue))
+            .apply()
+    }
+
+    private fun saveStatus(answer: String, queued: Int) {
+        val context = appContext ?: return
+        val status = JSONObject()
+            .put("jawaban", answer)
+            .put("antrean", queued)
+            .put("t", System.currentTimeMillis())
+            .toString()
+        prefs(context).edit().putString(KeyLastStatus, status).apply()
+    }
+
+    private fun originOf(url: String): String? {
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)?.takeIf { it == "http" || it == "https" } ?: return null
+        val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: return null
+        val port = if (uri.port > 0) ":${uri.port}" else ""
+        return "$scheme://$host$port"
+    }
+}

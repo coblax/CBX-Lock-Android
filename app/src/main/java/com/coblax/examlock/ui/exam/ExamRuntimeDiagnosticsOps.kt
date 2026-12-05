@@ -1,5 +1,6 @@
 ﻿package com.coblax.examlock.ui.exam
 
+import com.coblax.examlock.runtime.CbxReportHub
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -560,6 +561,7 @@ internal class ExamRuntimeDiagnosticsOps(
         level: DiagnosticEventLevel = DiagnosticEventLevel.INFO
     ) {
         maybeWritePreviousSessionBreadcrumb(code, details)
+        CbxReportHub.onDiagnostic(code, details, level)
         if (ExamRuntimeHardeningDiagnostics.shouldLogForQa(code)) {
             Log.i(
                 ExamRuntimeHardeningLogTag,

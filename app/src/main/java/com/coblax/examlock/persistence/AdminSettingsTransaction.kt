@@ -77,7 +77,8 @@ internal data class AdminOrdinarySettingsSnapshot(
     val customQrSaveToDirectLinkEnabled: Boolean,
     val customQrSecurityBypassEnabled: Boolean,
     val showChecklistDetails: Boolean,
-    val telegramDiagnosticsEnabled: Boolean
+    val telegramDiagnosticsEnabled: Boolean,
+    val cbxReportEnabled: Boolean
 )
 
 internal data class AdminBypassSettingsSnapshot(
@@ -140,7 +141,8 @@ internal fun AdminSettings.persistedSnapshot(): AdminPersistedSettingsSnapshot {
             customQrSaveToDirectLinkEnabled = normalized.customQrSaveToDirectLinkEnabled,
             customQrSecurityBypassEnabled = normalized.customQrSecurityBypassEnabled,
             showChecklistDetails = normalized.showChecklistDetails,
-            telegramDiagnosticsEnabled = normalized.telegramDiagnosticsEnabled
+            telegramDiagnosticsEnabled = normalized.telegramDiagnosticsEnabled,
+            cbxReportEnabled = normalized.cbxReportEnabled
         ),
         bypass = AdminBypassSettingsSnapshot(
             screenPinning = normalized.bypassScreenPinning,

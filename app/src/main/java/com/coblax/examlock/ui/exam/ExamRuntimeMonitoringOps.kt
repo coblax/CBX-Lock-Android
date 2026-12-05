@@ -1,5 +1,6 @@
 package com.coblax.examlock.ui.exam
 
+import com.coblax.examlock.runtime.CbxReportHub
 import android.content.Context
 import android.os.Handler
 import android.os.SystemClock
@@ -457,8 +458,10 @@ internal class ExamRuntimeMonitoringOps(
     suspend fun clearExamSessionOnExit(
         reason: String,
         waitForResult: Boolean
-    ): Result<Unit> =
-        clearExamRuntimeSessionOnExit(
+    ): Result<Unit> {
+        // Before the session (and its cookie) is cleared, so the last events still reach the server.
+        CbxReportHub.detach(reason)
+        return clearExamRuntimeSessionOnExit(
             context = context,
             lowRamProfile = lowRamProfile,
             webViewUiState = webViewUiState,
@@ -476,6 +479,7 @@ internal class ExamRuntimeMonitoringOps(
         ).also {
             callbacks.clearDpcExamPoliciesForSession(reason)
         }
+    }
 
     fun launchExitSessionClearBestEffort(reason: String) {
         val launchExceptionHandler = CoroutineExceptionHandler { _, throwable ->

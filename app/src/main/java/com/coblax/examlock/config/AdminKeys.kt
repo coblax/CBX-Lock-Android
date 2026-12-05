@@ -18,6 +18,9 @@ internal const val AdminKeyShowChecklistDetails = "admin_show_checklist_details"
 internal const val AdminKeyTelegramDiagnosticsEnabled = "admin_telegram_diagnostics_enabled"
 /** "Send to Telegram" stays hidden until an admin turns it on in Secret Admin. */
 internal const val DefaultTelegramDiagnosticsEnabled = false
+/** Send exam events to the school's CBX Exam System; the server's own switch decides what is stored. */
+internal const val AdminKeyCbxReportEnabled = "admin_cbx_report_enabled"
+internal const val DefaultCbxReportEnabled = true
 internal const val AdminKeyExamUserAgent = "admin_exam_user_agent"
 internal const val AdminKeyExamAppKey = "admin_exam_app_key"
 /** Lets the exam server tell CBX Lock from an ordinary browser that copies its User-Agent. */

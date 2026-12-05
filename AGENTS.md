@@ -97,6 +97,9 @@ Daftar periksa persiapan (`ui/preparation/`) dan pemantauan runtime berbagi dete
 ### Diagnostik ke Telegram (`runtime/Telegram*`)
 Mati secara bawaan (toggle admin). Laporan per bagian daftar periksa diformat, dipecah, dibatasi laju, dicoba ulang, dan disimpan di antrean offline (`TelegramMessageQueue` + `TelegramPersistentQueue`; `TelegramMessageQueueHolder.initialize` berjalan di `MainActivity.onCreate`). Spesifikasi desain: `.kiro/specs/telegram-retry-offline-queue/`.
 
+### Laporan ke CBX Exam System (`runtime/CbxReport*`)
+`CbxReportCore.kt` (murni JVM, diuji `CbxReportCoreTest`): kode diagnostik -> `jenis` kontrak, penyaring detail, badan JSON, batch 50/64 KB, jawaban server, antrean. `CbxReportHub` (object): `attach` di `ExamRuntimeSessionShell` sesudah `applyExamWebViewSettings`, `onDiagnostic` di `ExamRuntimeDiagnosticsOps.recordAction`, `detach` di awal `clearExamSessionOnExit` (sebelum cookie dihapus). Header sama dengan WebView. Saklar admin `cbxReportEnabled` (bawaan true). Kontrak server: `docs/integrasi-cbx-lock.md` di repo CBX Exam System; ubah kontrak = ubah keduanya.
+
 ### Dukungan RAM rendah
 `LowRamSupport.kt` / `LowRamComposition.kt` / `DeviceSurvivalPolicy.kt` mendefinisikan profil Normal/Low/Ultra (ambangnya di README). Profil mengatur interval polling, ukuran dekode QR, panjang log diagnostik, dan jeda probe server. Saat callback memori kritis, pemeriksaan non-inti dijeda, tetapi penjaga sematan/overlay/pindah-aplikasi/clipboard harus tetap berjalan. WebView baru dibuat saat sesi dimulai; Maps/Places baru saat editor geofence dibuka.
 

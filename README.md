@@ -104,6 +104,15 @@ Google Play dapat menambahkan kode proteksi saat memproses rilis. Jika hash kode
 - Server sekolah di jaringan lokal (192.168.x.x, 10.x.x.x, `.local`) yang tidak bisa dijangkau karena HP memakai data seluler: `Mulai ujian` meminta siswa mematikan data seluler dan memakai Wi-Fi sekolah.
 - Mode gelap yang menyala otomatis (Battery Saver, jadwal), keyboard OTG, atau layar lipat tidak lagi menghentikan ujian.
 
+## Laporan ke CBX Exam System
+
+Selama sesi ujian, CBX Lock mengirim kejadian ujian (pindah aplikasi, sematan lepas, overlay, layar terbagi, rekam layar, root, VPN, jaringan putus, halaman macet, sesi mulai/selesai, dll.) dan status berkala (sematan, jaringan, baterai) ke server ujian sekolah sendiri lewat `POST /api/lock/laporan` (kontrak v1 CBX Exam System). Admin server yang menentukan apakah laporan diterima, jeda status, dan mode uji yang meminta semua kejadian diagnostik ikut dikirim.
+
+- Permintaan memakai User-Agent, `X-Requested-With`, header `X-CBX-App-Key`, dan cookie login yang sama dengan WebView ujian, jadi server memeriksanya seperti halaman ujian.
+- Detail disaring sebelum dikirim: tanpa isi clipboard, koordinat GPS, SSID/BSSID Wi-Fi, host/URL, atau teks ketikan. ID perangkat = UUID acak per instalasi.
+- Antrean di HP (maks. 500 kejadian, 48 jam), dikirim ulang tanpa dobel. Server lama tanpa API ini (404) = tidak ada yang dikirim. Gagal kirim tidak pernah mengganggu ujian atau tampil ke siswa.
+- `Secret Admin` → `Browser ujian & aplikasi` → `Kirim laporan ke server ujian` (bawaan menyala) beserta jawaban server terakhir.
+
 ## Diagnostik Telegram
 
 Pengguna memilih kelompok usia melalui layar netral tanpa pilihan bawaan. Opsi `Ingat pilihan di perangkat ini` tidak dicentang secara otomatis; jika dipilih, aplikasi menyimpan kelompok usia saja, bukan tanggal lahir. Pilihan yang diingat dipulihkan saat aplikasi dibuka dan setelah kembali ke beranda. Jika tidak diingat, sesi berikutnya meminta pilihan lagi. Pada HP bersama, gunakan `Pengaturan → Ganti pengguna / kelompok usia` sebelum peserta berganti; tindakan ini menghapus usia yang diingat, persetujuan, dan antrean laporan pengguna lama. Pilihan juga tersedia melalui ikon Pengaturan pada beranda native untuk HP dengan RAM kecil. Sebelum ada pilihan, dan untuk pengguna di bawah 13 tahun, aplikasi memproses pemeriksaan perangkat secara lokal dan menahan pengiriman Telegram serta inisialisasi Maps/Places. QR, screen pinning, alarm, clipboard, dan pemeriksaan geofence tetap berjalan. Tampilan area memakai ringkasan teks dan editor koordinat/GPS lokal.

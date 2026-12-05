@@ -1,5 +1,6 @@
 package com.coblax.examlock.ui.exam
 
+import com.coblax.examlock.runtime.CbxReportHub
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
@@ -167,6 +168,7 @@ private fun ExamRuntimeSessionMainContent(
                             }
                         }
                         applyExamWebViewSettings(effectiveExamUserAgent, lowRamProfile)
+                        CbxReportHub.attach(this, payload.examUrl, examAppKey, lowRamProfile)
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 // Keep the navigation watchdog alive while the page is

@@ -1,0 +1,356 @@
+package com.coblax.examlock.runtime
+
+import com.coblax.examlock.model.DiagnosticEventLevel
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+/*
+ * Reports to CBX Exam System (POST /api/lock/laporan, contract v1). Pure JVM code: mapping from the
+ * app's diagnostic codes to the contract's event kinds, the privacy filter for details, request
+ * bodies, the server's answers, and the on-disk queue format. Android glue lives in CbxReportHub.
+ *
+ * Contract: CBX-Exam-System docs/integrasi-cbx-lock.md (also shown on the server's admin page
+ * "Laporan CBX Lock > Panduan API").
+ */
+
+internal const val CbxReportContractVersion = 1
+internal const val CbxReportPath = "/api/lock/laporan"
+internal const val CbxReportMaxEventsPerPost = 50
+internal const val CbxReportMaxBytes = 64 * 1024
+internal const val CbxReportDefaultHeartbeatSeconds = 30
+internal const val CbxReportQueueMaxEntries = 500
+internal const val CbxReportQueueMaxAgeMillis = 48L * 3600_000L
+internal const val CbxReportDisabledRecheckMillis = 5L * 60_000L
+
+/** One event as the server stores it. `t` is the phone clock (epoch ms); the server corrects drift. */
+internal data class CbxReportEvent(
+    val id: String,
+    val kind: String,
+    val level: String,
+    val t: Long,
+    val session: String,
+    val pesertaId: Int?,
+    val durationMs: Long?,
+    val detail: Map<String, String>
+)
+
+internal data class CbxReportDevice(
+    val id: String,
+    val app: String,
+    val appCode: Int,
+    val android: String,
+    val sdk: Int,
+    val model: String,
+    val webView: String,
+    val ramMb: Int,
+    val profile: String
+)
+
+internal data class CbxReportHeartbeat(
+    val session: String,
+    val pesertaId: Int?,
+    val status: Map<String, Any>
+)
+
+private const val LevelInfo = "info"
+private const val LevelWarning = "peringatan"
+private const val LevelSevere = "berat"
+
+/**
+ * App diagnostic code -> contract kind. Exact codes first, then prefixes/suffixes. Codes that are
+ * not listed are only sent while the server asks for every event (`semuaKejadian`, test mode).
+ */
+private val ExactKinds: Map<String, String> = mapOf(
+    "SCREEN_PINNING_LOST_DURING_EXAM" to "sematan_lepas",
+    "SCREEN_PINNING_BYPASSED" to "sematan_lepas",
+    "APP_SWITCH_DETECTED" to "pindah_aplikasi",
+    "OVERLAY_TOUCH_DETECTED" to "overlay",
+    "OVERLAY_VIOLATION_ACKNOWLEDGED" to "overlay",
+    "MULTI_WINDOW_DETECTED" to "layar_terbagi",
+    "SCREEN_RECORDER_DETECTED" to "rekam_layar",
+    "FAKE_LOCATION_RUNTIME_SPOOF_DETECTED" to "lokasi_palsu",
+    "GEOFENCE_RUNTIME_OUTSIDE" to "luar_area",
+    "ROOT_INDICATOR_DETECTED" to "root",
+    "VIRTUAL_ENVIRONMENT_DETECTED" to "emulator",
+    "SIGNATURE_MISMATCH_DETECTED" to "integritas",
+    "CLIPBOARD_CHANGED" to "clipboard",
+    "BLUETOOTH_ENABLED_DURING_EXAM" to "bluetooth",
+    "ACCESSIBILITY_ENABLED_DURING_EXAM" to "aksesibilitas",
+    "KEYBOARD_POLICY_VIOLATION" to "keyboard",
+    "ADB_ENABLED_DURING_EXAM" to "adb",
+    "WIRELESS_ADB_ENABLED_DURING_EXAM" to "adb",
+    "DEVELOPER_OPTIONS_ENABLED_DURING_EXAM" to "adb",
+    "NETWORK_VPN_DETECTED" to "vpn",
+    "DEVICE_TIME_DRIFT_DETECTED" to "jam_hp",
+    "DEVICE_TIME_AUTO_DISABLED" to "jam_hp",
+    "DEVICE_TIME_AUTO_TIME_ZONE_DISABLED" to "jam_hp",
+    "NETWORK_OFFLINE_STARTED" to "jaringan_putus",
+    "EXAM_PAGE_STALLED" to "halaman_macet",
+    "EXAM_PAGE_STUCK_SAFETY_NET" to "halaman_macet",
+    "APP_RESTARTING" to "mulai_ulang_aplikasi",
+    "CBX_SESSION_STARTED" to "sesi_mulai",
+    "CBX_SESSION_ENDED" to "sesi_selesai",
+    "EXIT_TO_MENU_REQUESTED" to "sesi_selesai"
+)
+
+internal fun cbxReportKindFor(code: String): String? {
+    ExactKinds[code]?.let { return it }
+    return when {
+        code.startsWith("TAMPER_") -> "integritas"
+        code.endsWith("_BYPASS_TAMPER_DETECTED") -> "integritas"
+        code.startsWith("SCREEN_MIRROR") || code.startsWith("CAST_") -> "mirroring"
+        else -> null
+    }
+}
+
+internal fun cbxReportLevelFor(kind: String?, level: DiagnosticEventLevel): String = when {
+    level == DiagnosticEventLevel.SECURITY -> LevelSevere
+    kind == "sesi_mulai" || kind == "sesi_selesai" -> LevelInfo
+    level == DiagnosticEventLevel.WARNING || level == DiagnosticEventLevel.ERROR -> LevelWarning
+    kind != null && kind in SevereKinds -> LevelSevere
+    else -> LevelInfo
+}
+
+private val SevereKinds = setOf(
+    "sematan_lepas", "pindah_aplikasi", "overlay", "layar_terbagi", "rekam_layar", "mirroring",
+    "lokasi_palsu", "luar_area", "root", "emulator", "integritas"
+)
+
+/**
+ * Detail keys never sent: places, network names, hosts/URLs, typed or copied text. The server only
+ * gets flags, counts, package names and verdicts. Keys are split on '_' and any matching part drops it.
+ */
+private val BlockedDetailKeyParts = setOf(
+    "lat", "lng", "lon", "latitude", "longitude", "center", "current", "coord", "coords",
+    "coordinates", "location", "ssid", "bssid", "wifi", "host", "url", "uri", "ip", "address",
+    "text", "content", "token", "password", "secret", "cookie"
+)
+private const val MaxDetailKeys = 20
+private const val MaxDetailValue = 300
+private val DetailKeyChars = Regex("[^A-Za-z0-9_]")
+
+/** "a=1 | b=two" -> filtered flat map, plus the original code so nothing is lost in test mode. */
+internal fun cbxReportDetail(code: String, details: String, unknownKind: Boolean): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    out["kode"] = code
+    if (unknownKind) out["jenisAsli"] = code.lowercase(Locale.ROOT)
+    for (part in details.split(" | ", "\n")) {
+        if (out.size >= MaxDetailKeys) break
+        val eq = part.indexOf('=')
+        if (eq <= 0) continue
+        val key = DetailKeyChars.replace(part.substring(0, eq).trim(), "_").take(40)
+        if (key.isEmpty() || key in out) continue
+        if (key.lowercase(Locale.ROOT).split('_').any { it in BlockedDetailKeyParts }) continue
+        val value = part.substring(eq + 1).trim()
+        if (value.isEmpty() || value == "-") continue
+        out[key] = value.take(MaxDetailValue)
+    }
+    return out
+}
+
+/** Builds the event to queue, or null when the code is not reported (and the server did not ask for all). */
+internal fun buildCbxReportEvent(
+    code: String,
+    details: String,
+    level: DiagnosticEventLevel,
+    session: String,
+    sequence: Long,
+    nowMillis: Long,
+    pesertaId: Int?,
+    sendAll: Boolean
+): CbxReportEvent? {
+    val kind = cbxReportKindFor(code)
+    if (kind == null && !sendAll) return null
+    return CbxReportEvent(
+        id = "$session-$sequence",
+        kind = kind ?: code.lowercase(Locale.ROOT).take(60),
+        level = cbxReportLevelFor(kind, level),
+        t = nowMillis,
+        session = session,
+        pesertaId = pesertaId,
+        durationMs = null,
+        detail = cbxReportDetail(code, details, unknownKind = kind == null)
+    )
+}
+
+private val PesertaPath = Regex("/ujian/(\\d{1,10})(?:[/?#]|$)")
+
+/** pesertaId from an exam page URL (`/ujian/<id>`), null elsewhere (home page, login). */
+internal fun cbxReportPesertaIdFromUrl(url: String?): Int? =
+    url?.let { PesertaPath.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+        ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+        ?.toInt()
+
+internal fun CbxReportEvent.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("jenis", kind)
+    put("tingkat", level)
+    put("t", t)
+    put("sesi", session)
+    pesertaId?.let { put("pesertaId", it) }
+    durationMs?.let { put("durasiMs", it) }
+    if (detail.isNotEmpty()) put("detail", JSONObject(detail as Map<*, *>))
+}
+
+internal fun CbxReportDevice.toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("app", app.take(30))
+    put("kodeApp", appCode)
+    put("android", android.take(20))
+    put("sdk", sdk)
+    put("model", model.take(100))
+    if (webView.isNotBlank()) put("webview", webView.take(40))
+    put("ramMb", ramMb)
+    put("profil", profile.take(20))
+}
+
+/** One POST body. Heartbeat is optional; an empty event list is a heartbeat only. */
+internal fun buildCbxReportBody(
+    sentAtMillis: Long,
+    device: CbxReportDevice,
+    heartbeat: CbxReportHeartbeat?,
+    events: List<CbxReportEvent>
+): String = JSONObject().apply {
+    put("v", CbxReportContractVersion)
+    put("kirimT", sentAtMillis)
+    put("perangkat", device.toJson())
+    heartbeat?.let { hb ->
+        put("detak", JSONObject().apply {
+            put("sesi", hb.session)
+            hb.pesertaId?.let { put("pesertaId", it) }
+            if (hb.status.isNotEmpty()) put("status", JSONObject(hb.status as Map<*, *>))
+        })
+    }
+    put("kejadian", JSONArray().apply { events.forEach { put(it.toJson()) } })
+}.toString()
+
+/** Largest prefix of the queue that fits one POST (50 events, 64 KB with room for the envelope). */
+internal fun cbxReportBatch(
+    queue: List<CbxReportEvent>,
+    sentAtMillis: Long,
+    device: CbxReportDevice,
+    heartbeat: CbxReportHeartbeat?
+): List<CbxReportEvent> {
+    var batch = queue.take(CbxReportMaxEventsPerPost)
+    while (batch.isNotEmpty() &&
+        buildCbxReportBody(sentAtMillis, device, heartbeat, batch).toByteArray(StandardCharsets.UTF_8).size > CbxReportMaxBytes
+    ) {
+        batch = batch.dropLast(maxOf(1, batch.size / 4))
+    }
+    return batch
+}
+
+/** What the app does with the server's answer. */
+internal sealed interface CbxReportOutcome {
+    /** 200: drop `remove` from the queue; follow the server's heartbeat and "send everything" flags. */
+    data class Accepted(val remove: Set<String>, val heartbeatSeconds: Int, val sendAll: Boolean) : CbxReportOutcome
+    /** Admin switched reports off (or the server is too old): drop the queue, ask again later. */
+    data class Disabled(val retryAfterMillis: Long) : CbxReportOutcome
+    /** Keep the queue and try again later (no login yet, rate limit, server busy, network). */
+    data class Retry(val retryAfterMillis: Long, val code: String) : CbxReportOutcome
+    /** The body was rejected as malformed: drop this batch only (an app bug; keep sending the rest). */
+    data class DropBatch(val code: String) : CbxReportOutcome
+    /** Not for this session (staff account, admin view-as): stop sending until the next session. */
+    data class StopSession(val code: String) : CbxReportOutcome
+}
+
+internal fun parseCbxReportResponse(httpStatus: Int, body: String?, batchIds: Set<String>): CbxReportOutcome {
+    val json = runCatching { JSONObject(body.orEmpty()) }.getOrNull()
+    val code = json?.optString("code").orEmpty()
+    val retryMs = (json?.optInt("cobaLagiDetik", 0) ?: 0).takeIf { it > 0 }?.let { it * 1000L }
+    if (httpStatus == 200 && json?.optBoolean("ok") == true) {
+        val remove = HashSet<String>()
+        json.optJSONArray("diterima")?.let { arr -> for (i in 0 until arr.length()) remove += arr.optString(i) }
+        json.optJSONArray("ditolak")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("id")?.let { remove += it }
+        }
+        // An old server that answers 200 without lists: treat the batch as delivered.
+        if (json.optJSONArray("diterima") == null) remove += batchIds
+        val heartbeat = json.optInt("detakDetik", CbxReportDefaultHeartbeatSeconds).coerceIn(15, 600)
+        return CbxReportOutcome.Accepted(remove, heartbeat, json.optBoolean("semuaKejadian", false))
+    }
+    return when {
+        httpStatus == 404 -> CbxReportOutcome.Disabled(CbxReportDisabledRecheckMillis * 6)
+        code == "NONAKTIF" -> CbxReportOutcome.Disabled(retryMs ?: CbxReportDisabledRecheckMillis)
+        code == "BUKAN_SISWA" || code == "MODE_LIHAT" -> CbxReportOutcome.StopSession(code)
+        code == "FORMAT" || httpStatus == 400 || httpStatus == 415 -> CbxReportOutcome.DropBatch(code.ifEmpty { "HTTP_$httpStatus" })
+        code == "BESAR" || httpStatus == 413 -> CbxReportOutcome.DropBatch(code.ifEmpty { "HTTP_413" })
+        code == "SESI" || httpStatus == 401 -> CbxReportOutcome.Retry(retryMs ?: 30_000L, "SESI")
+        code == "BUKAN_LOCK" -> CbxReportOutcome.Retry(retryMs ?: 120_000L, code)
+        code == "LAMBAT" || httpStatus == 429 -> CbxReportOutcome.Retry(retryMs ?: 10_000L, code.ifEmpty { "LAMBAT" })
+        else -> CbxReportOutcome.Retry(retryMs ?: 30_000L, code.ifEmpty { "HTTP_$httpStatus" })
+    }
+}
+
+/** GET discovery: (enabled, heartbeatSeconds, sendAll), or null when the server has no report API. */
+internal data class CbxReportDiscovery(val enabled: Boolean, val heartbeatSeconds: Int, val sendAll: Boolean)
+
+internal fun parseCbxReportDiscovery(httpStatus: Int, body: String?): CbxReportDiscovery? {
+    if (httpStatus != 200) return null
+    val json = runCatching { JSONObject(body.orEmpty()) }.getOrNull() ?: return null
+    if (!json.optBoolean("ok") || json.optInt("v", 0) != CbxReportContractVersion) return null
+    return CbxReportDiscovery(
+        enabled = json.optBoolean("aktif", true),
+        heartbeatSeconds = json.optInt("detakDetik", CbxReportDefaultHeartbeatSeconds).coerceIn(15, 600),
+        sendAll = json.optBoolean("semuaKejadian", false)
+    )
+}
+
+/** Heartbeat interval actually used: the server's value, never faster than 60 s on low-RAM phones. */
+internal fun cbxReportHeartbeatMillis(serverSeconds: Int, lowRam: Boolean): Long =
+    (if (lowRam) maxOf(serverSeconds, 60) else serverSeconds).coerceIn(15, 600) * 1000L
+
+// ---- queue on disk ----
+
+internal fun serializeCbxReportQueue(events: List<CbxReportEvent>): String =
+    JSONArray().apply { events.forEach { put(it.toJson()) } }.toString()
+
+internal fun deserializeCbxReportQueue(raw: String?, nowMillis: Long): List<CbxReportEvent> {
+    val arr = runCatching { JSONArray(raw.orEmpty()) }.getOrNull() ?: return emptyList()
+    val out = ArrayList<CbxReportEvent>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.optString("id")
+        val kind = o.optString("jenis")
+        val t = o.optLong("t", 0L)
+        if (id.isEmpty() || kind.isEmpty() || t <= 0L) continue
+        if (nowMillis - t > CbxReportQueueMaxAgeMillis) continue
+        val detail = LinkedHashMap<String, String>()
+        o.optJSONObject("detail")?.let { d -> d.keys().forEach { k -> detail[k] = d.optString(k) } }
+        out += CbxReportEvent(
+            id = id,
+            kind = kind,
+            level = o.optString("tingkat", LevelInfo),
+            t = t,
+            session = o.optString("sesi"),
+            pesertaId = if (o.has("pesertaId")) o.optInt("pesertaId") else null,
+            durationMs = if (o.has("durasiMs")) o.optLong("durasiMs") else null,
+            detail = detail
+        )
+    }
+    return out
+}
+
+/** Adds an event, keeping the newest entries: severe events are kept over info when full. */
+internal fun appendCbxReportQueue(queue: List<CbxReportEvent>, event: CbxReportEvent): List<CbxReportEvent> {
+    if (queue.any { it.id == event.id }) return queue
+    val next = queue + event
+    if (next.size <= CbxReportQueueMaxEntries) return next
+    val dropIndex = next.indexOfFirst { it.level == LevelInfo }.takeIf { it >= 0 } ?: 0
+    return next.filterIndexed { i, _ -> i != dropIndex }
+}
+
+/** Admin screen line from the stored status JSON: "OK 3 · queue 0 · 08:15:02". */
+internal fun formatCbxReportStatus(raw: String, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return raw.take(80)
+    val time = json.optLong("t", 0L).takeIf { it > 0 }?.let {
+        java.text.SimpleDateFormat("dd-MM HH:mm:ss", Locale.ROOT).apply { timeZone = zone }.format(java.util.Date(it))
+    }
+    return listOfNotNull(
+        json.optString("jawaban").takeIf { it.isNotBlank() },
+        "antrean ${json.optInt("antrean", 0)}",
+        time
+    ).joinToString(" · ")
+}

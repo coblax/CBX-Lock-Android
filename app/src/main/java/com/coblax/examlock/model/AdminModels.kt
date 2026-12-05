@@ -6,6 +6,7 @@ import com.coblax.examlock.GeofenceVertex
 import com.coblax.examlock.LowRamProfileOverride
 import com.coblax.examlock.SecureStrings
 import com.coblax.examlock.config.DefaultExamUserAgent
+import com.coblax.examlock.config.DefaultCbxReportEnabled
 import com.coblax.examlock.config.DefaultTelegramDiagnosticsEnabled
 import com.coblax.examlock.config.FastExamName
 import com.coblax.examlock.persistence.deserializeExamLocationPolicy
@@ -107,6 +108,7 @@ internal data class AdminSettings(
     val apkIntegrityBypassTampered: Boolean = false,
     val showChecklistDetails: Boolean = false,
     val telegramDiagnosticsEnabled: Boolean = DefaultTelegramDiagnosticsEnabled,
+    val cbxReportEnabled: Boolean = DefaultCbxReportEnabled,
     val bypassMigrationResetNotice: Boolean = false
 ) {
     fun hasAnyBypass(): Boolean {
