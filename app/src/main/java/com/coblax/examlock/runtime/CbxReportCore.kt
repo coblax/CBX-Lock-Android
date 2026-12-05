@@ -33,7 +33,9 @@ internal data class CbxReportEvent(
     val session: String,
     val pesertaId: Int?,
     val durationMs: Long?,
-    val detail: Map<String, String>
+    val detail: Map<String, String>,
+    /** Closing event of a pair (e.g. back online): id of the opening event; the server writes the duration there. */
+    val endOf: String? = null
 )
 
 internal data class CbxReportDevice(
@@ -131,15 +133,26 @@ private const val MaxDetailKeys = 20
 private const val MaxDetailValue = 300
 private val DetailKeyChars = Regex("[^A-Za-z0-9_]")
 
-/** "a=1 | b=two" -> filtered flat map, plus the original code so nothing is lost in test mode. */
+private val FreeToken = Regex("^[A-Za-z0-9_-]{1,40}$")
+
+/**
+ * "a=1 | b=two; c=3 | strict_all" -> filtered flat map, plus the original code so nothing is lost in
+ * test mode. Bare tokens (flags without '=') are kept in `catatan` when they are plain words.
+ */
 internal fun cbxReportDetail(code: String, details: String, unknownKind: Boolean): Map<String, String> {
     val out = LinkedHashMap<String, String>()
+    val notes = ArrayList<String>()
     out["kode"] = code
     if (unknownKind) out["jenisAsli"] = code.lowercase(Locale.ROOT)
-    for (part in details.split(" | ", "\n")) {
-        if (out.size >= MaxDetailKeys) break
+    for (raw in details.split(" | ", "\n", ";")) {
+        val part = raw.trim()
+        // Two keys stay free for `catatan` and the repeat count `ulang` (server keeps 20 keys).
+        if (out.size >= MaxDetailKeys - 2) break
         val eq = part.indexOf('=')
-        if (eq <= 0) continue
+        if (eq <= 0) {
+            if (FreeToken.matches(part) && part != "-" && notes.size < 8) notes += part
+            continue
+        }
         val key = DetailKeyChars.replace(part.substring(0, eq).trim(), "_").take(40)
         if (key.isEmpty() || key in out) continue
         if (key.lowercase(Locale.ROOT).split('_').any { it in BlockedDetailKeyParts }) continue
@@ -147,7 +160,75 @@ internal fun cbxReportDetail(code: String, details: String, unknownKind: Boolean
         if (value.isEmpty() || value == "-") continue
         out[key] = value.take(MaxDetailValue)
     }
+    if (notes.isNotEmpty() && "catatan" !in out) out["catatan"] = notes.joinToString(" ").take(MaxDetailValue)
     return out
+}
+
+// ---- pairs & repeats ----
+
+/** Closing code -> opening code. The pair is sent as one event with a duration. */
+private val PairEnds: Map<String, String> = mapOf(
+    "NETWORK_OFFLINE_RECOVERED" to "NETWORK_OFFLINE_STARTED",
+    "MULTI_WINDOW_CLEARED" to "MULTI_WINDOW_DETECTED",
+    "SCREEN_RECORDER_CLEARED" to "SCREEN_RECORDER_DETECTED",
+    "DISPLAY_MIRROR_CLEARED" to "DISPLAY_MIRROR_DETECTED",
+    "NETWORK_VPN_CLEARED" to "NETWORK_VPN_DETECTED",
+    "GEOFENCE_RUNTIME_RECOVERED" to "GEOFENCE_RUNTIME_OUTSIDE",
+    "FAKE_LOCATION_RUNTIME_RECOVERED" to "FAKE_LOCATION_RUNTIME_SPOOF_DETECTED",
+    "SCREEN_PINNING_ACTIVE" to "SCREEN_PINNING_LOST_DURING_EXAM"
+)
+private val PairStarts: Set<String> = PairEnds.values.toSet()
+
+/** Opening code of a closing code, or null. */
+internal fun cbxReportPairStartOf(code: String): String? = PairEnds[code]
+
+internal fun cbxReportIsPairStart(code: String): Boolean = code in PairStarts
+
+/** An opening event still waiting for its closing code. */
+internal data class CbxReportOpenEvent(val id: String, val t: Long, val kind: String, val level: String, val pesertaId: Int?)
+
+/**
+ * Closes an open pair. When the opening event is still queued it just gets the duration (nothing new
+ * is sent); otherwise a closing event points to it with [CbxReportEvent.endOf]. Returns the new queue
+ * and the event to append (or null).
+ */
+internal fun closeCbxReportPair(
+    queue: List<CbxReportEvent>,
+    open: CbxReportOpenEvent,
+    end: CbxReportEvent
+): Pair<List<CbxReportEvent>, CbxReportEvent?> {
+    val duration = (end.t - open.t).coerceAtLeast(0L)
+    val i = queue.indexOfFirst { it.id == open.id }
+    if (i >= 0) {
+        val updated = queue.toMutableList()
+        updated[i] = queue[i].copy(durationMs = duration)
+        return updated to null
+    }
+    val detail = LinkedHashMap(end.detail).apply { remove("jenisAsli") }
+    return queue to end.copy(kind = open.kind, level = open.level, pesertaId = end.pesertaId ?: open.pesertaId, durationMs = duration, detail = detail, endOf = open.id)
+}
+
+internal const val CbxReportRepeatWindowMillis = 10_000L
+internal const val CbxReportRepeatKey = "ulang"
+private val NeverMerged = setOf("CBX_SESSION_STARTED", "CBX_SESSION_ENDED")
+
+/**
+ * Same code again within [CbxReportRepeatWindowMillis] of a still-queued event: that event's
+ * `ulang` count goes up instead of queueing a new one. Null = not merged (queue the event).
+ */
+internal fun mergeCbxReportRepeat(queue: List<CbxReportEvent>, event: CbxReportEvent): List<CbxReportEvent>? {
+    val code = event.detail["kode"] ?: return null
+    if (code in NeverMerged || cbxReportIsPairStart(code) || event.endOf != null) return null
+    val i = queue.indexOfLast {
+        it.session == event.session && it.kind == event.kind && it.endOf == null && it.detail["kode"] == code &&
+            event.t - it.t in 0..CbxReportRepeatWindowMillis
+    }
+    if (i < 0) return null
+    val first = queue[i]
+    val count = (first.detail[CbxReportRepeatKey]?.toIntOrNull() ?: 1) + 1
+    val updated = queue.toMutableList()
+    updated[i] = first.copy(detail = LinkedHashMap(first.detail).apply { put(CbxReportRepeatKey, count.toString()) })
+    return updated
 }
 
 /** Builds the event to queue, or null when the code is not reported (and the server did not ask for all). */
@@ -191,6 +272,7 @@ internal fun CbxReportEvent.toJson(): JSONObject = JSONObject().apply {
     put("sesi", session)
     pesertaId?.let { put("pesertaId", it) }
     durationMs?.let { put("durasiMs", it) }
+    endOf?.let { put("akhirDari", it) }
     if (detail.isNotEmpty()) put("detail", JSONObject(detail as Map<*, *>))
 }
 
@@ -327,7 +409,8 @@ internal fun deserializeCbxReportQueue(raw: String?, nowMillis: Long): List<CbxR
             session = o.optString("sesi"),
             pesertaId = if (o.has("pesertaId")) o.optInt("pesertaId") else null,
             durationMs = if (o.has("durasiMs")) o.optLong("durasiMs") else null,
-            detail = detail
+            detail = detail,
+            endOf = o.optString("akhirDari").ifEmpty { null }
         )
     }
     return out

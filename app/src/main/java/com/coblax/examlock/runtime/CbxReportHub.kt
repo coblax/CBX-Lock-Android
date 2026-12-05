@@ -69,6 +69,8 @@ internal object CbxReportHub {
     private var loopJob: Job? = null
     private var webViewRef: WeakReference<WebView>? = null
     private var queue: MutableList<CbxReportEvent> = ArrayList()
+    /** Opening code -> its event, until the closing code arrives (offline -> back online, ...). */
+    private val openPairs = HashMap<String, CbxReportOpenEvent>()
 
     @Volatile private var session: String? = null
     @Volatile private var origin: String? = null
@@ -115,6 +117,7 @@ internal object CbxReportHub {
                 origin = newOrigin
                 session = UUID.randomUUID().toString().replace("-", "").take(16)
                 sequence = 0
+                openPairs.clear()
                 lastPesertaId = cbxReportPesertaIdFromUrl(examUrl)
                 sendAll = false
                 persistLocked(context)
@@ -128,15 +131,19 @@ internal object CbxReportHub {
         }
     }
 
-    /** Every diagnostic event of the exam runtime. Cheap: builds one small object, no I/O. */
+    /**
+     * Every diagnostic event of the exam runtime. Cheap: builds one small object, no I/O.
+     * A closing code (back online, mirror cleared, ...) closes its opening event with a duration;
+     * the same code again within 10 s raises the queued event's `ulang` count instead of a new event.
+     */
     fun onDiagnostic(code: String, details: String, level: DiagnosticEventLevel) {
         val currentSession = session ?: return
         runCatching {
-            val event = synchronized(lock) {
+            val wakeUp = synchronized(lock) {
                 sequence += 1
                 // Queued even when unmapped: the server may ask for every event (test mode). Unmapped
                 // events are dropped before sending when it does not.
-                buildCbxReportEvent(
+                val event = buildCbxReportEvent(
                     code = code,
                     details = details,
                     level = level,
@@ -145,9 +152,26 @@ internal object CbxReportHub {
                     nowMillis = System.currentTimeMillis(),
                     pesertaId = lastPesertaId,
                     sendAll = true
-                )?.also { queue = appendCbxReportQueue(queue, it).toMutableList() }
+                ) ?: return@synchronized false
+                val open = cbxReportPairStartOf(code)?.let { openPairs.remove(it) }
+                if (open != null) {
+                    val (closed, extra) = closeCbxReportPair(queue, open, event)
+                    queue = closed.toMutableList()
+                    extra?.let { queue = appendCbxReportQueue(queue, it).toMutableList() }
+                    return@synchronized false
+                }
+                if (cbxReportIsPairStart(code)) {
+                    openPairs[code] = CbxReportOpenEvent(event.id, event.t, event.kind, event.level, event.pesertaId)
+                }
+                val merged = mergeCbxReportRepeat(queue, event)
+                if (merged != null) {
+                    queue = merged.toMutableList()
+                    return@synchronized false
+                }
+                queue = appendCbxReportQueue(queue, event).toMutableList()
+                event.level == "berat"
             }
-            if (event?.level == "berat") wake.trySend(Unit)
+            if (wakeUp) wake.trySend(Unit)
         }
     }
 

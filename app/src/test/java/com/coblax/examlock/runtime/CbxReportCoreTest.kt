@@ -81,7 +81,7 @@ class CbxReportCoreTest {
     fun detailIsCappedAndKeysSanitized() {
         val many = (1..40).joinToString(" | ") { "key-$it=${"v".repeat(400)}" }
         val detail = cbxReportDetail("X", many, unknownKind = false)
-        assertEquals(20, detail.size)
+        assertEquals(18, detail.size)
         assertTrue(detail.containsKey("key_1"))
         assertTrue(detail.values.all { it.length <= 300 })
     }
@@ -205,5 +205,56 @@ class CbxReportCoreTest {
         assertEquals("OK 3 · antrean 0", line)
         val withTime = formatCbxReportStatus("""{"jawaban":"SESI","antrean":4,"t":86400000}""", TimeZone.getTimeZone("UTC"))
         assertEquals("SESI · antrean 4 · 02-01 00:00:00", withTime)
+    }
+
+    @Test
+    fun detailSplitsSemicolonsAndKeepsPlainFlags() {
+        val detail = cbxReportDetail("CLIPBOARD_CHANGED", "decision=block;source=listener | strict_all | still_pinned | https://x.y/z", unknownKind = false)
+        assertEquals("block", detail["decision"])
+        assertEquals("listener", detail["source"])
+        assertEquals("strict_all still_pinned", detail["catatan"])
+    }
+
+    @Test
+    fun pairClosesQueuedStartWithDuration() {
+        assertEquals("NETWORK_OFFLINE_STARTED", cbxReportPairStartOf("NETWORK_OFFLINE_RECOVERED"))
+        assertNull(cbxReportPairStartOf("NETWORK_OFFLINE_STARTED"))
+        val start = CbxReportEvent("s1-1", "jaringan_putus", "peringatan", 1_000L, "s1", 7, null, mapOf("kode" to "NETWORK_OFFLINE_STARTED"))
+        val end = CbxReportEvent("s1-2", "network_offline_recovered", "info", 46_000L, "s1", 7, null, mapOf("kode" to "NETWORK_OFFLINE_RECOVERED", "jenisAsli" to "network_offline_recovered"))
+        val open = CbxReportOpenEvent("s1-1", 1_000L, "jaringan_putus", "peringatan", 7)
+        val (queue, extra) = closeCbxReportPair(listOf(start), open, end)
+        assertNull(extra)
+        assertEquals(45_000L, queue[0].durationMs)
+    }
+
+    @Test
+    fun pairSentAlreadyBecomesClosingEvent() {
+        val end = CbxReportEvent("s1-9", "network_offline_recovered", "info", 61_000L, "s1", null, null, mapOf("kode" to "NETWORK_OFFLINE_RECOVERED", "jenisAsli" to "x"))
+        val open = CbxReportOpenEvent("s1-1", 1_000L, "jaringan_putus", "peringatan", 7)
+        val (queue, extra) = closeCbxReportPair(emptyList(), open, end)
+        assertTrue(queue.isEmpty())
+        assertEquals("s1-1", extra!!.endOf)
+        assertEquals("jaringan_putus", extra.kind)
+        assertEquals("peringatan", extra.level)
+        assertEquals(60_000L, extra.durationMs)
+        assertEquals(7, extra.pesertaId)
+        assertFalse(extra.detail.containsKey("jenisAsli"))
+        assertEquals("s1-1", JSONObject(buildCbxReportBody(1L, device, null, listOf(extra))).getJSONArray("kejadian").getJSONObject(0).getString("akhirDari"))
+        val back = deserializeCbxReportQueue(serializeCbxReportQueue(listOf(extra.copy(t = 100L))), 200L)
+        assertEquals("s1-1", back[0].endOf)
+    }
+
+    @Test
+    fun repeatsWithinWindowAreCounted() {
+        val first = CbxReportEvent("s1-1", "pindah_aplikasi", "berat", 1_000L, "s1", 7, null, mapOf("kode" to "APP_SWITCH_DETECTED"))
+        val again = first.copy(id = "s1-2", t = 5_000L)
+        val q1 = mergeCbxReportRepeat(listOf(first), again)!!
+        assertEquals("2", q1[0].detail["ulang"])
+        val q2 = mergeCbxReportRepeat(q1, first.copy(id = "s1-3", t = 9_000L))!!
+        assertEquals("3", q2[0].detail["ulang"])
+        assertNull(mergeCbxReportRepeat(q2, first.copy(id = "s1-4", t = 12_000L)))
+        assertNull(mergeCbxReportRepeat(q2, first.copy(id = "s1-5", t = 5_000L, detail = mapOf("kode" to "OVERLAY_TOUCH_DETECTED"))))
+        val start = first.copy(kind = "jaringan_putus", detail = mapOf("kode" to "NETWORK_OFFLINE_STARTED"))
+        assertNull(mergeCbxReportRepeat(listOf(start), start.copy(id = "s1-6", t = 2_000L)))
     }
 }
