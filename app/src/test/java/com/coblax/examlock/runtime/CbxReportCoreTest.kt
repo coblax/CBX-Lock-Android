@@ -35,6 +35,8 @@ class CbxReportCoreTest {
         assertEquals("integritas", cbxReportKindFor("ROOT_BYPASS_TAMPER_DETECTED"))
         assertEquals("sesi_mulai", cbxReportKindFor("CBX_SESSION_STARTED"))
         assertEquals("sesi_selesai", cbxReportKindFor("CBX_SESSION_ENDED"))
+        assertEquals("mirroring", cbxReportKindFor("DISPLAY_MIRROR_DETECTED"))
+        assertNull(cbxReportKindFor("CAST_SETTINGS_OPENED"))
         assertNull(cbxReportKindFor("EXAM_PAGE_LOADED"))
     }
 

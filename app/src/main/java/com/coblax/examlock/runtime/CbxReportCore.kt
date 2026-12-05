@@ -70,6 +70,7 @@ private val ExactKinds: Map<String, String> = mapOf(
     "OVERLAY_VIOLATION_ACKNOWLEDGED" to "overlay",
     "MULTI_WINDOW_DETECTED" to "layar_terbagi",
     "SCREEN_RECORDER_DETECTED" to "rekam_layar",
+    "DISPLAY_MIRROR_DETECTED" to "mirroring",
     "FAKE_LOCATION_RUNTIME_SPOOF_DETECTED" to "lokasi_palsu",
     "GEOFENCE_RUNTIME_OUTSIDE" to "luar_area",
     "ROOT_INDICATOR_DETECTED" to "root",
@@ -100,7 +101,6 @@ internal fun cbxReportKindFor(code: String): String? {
     return when {
         code.startsWith("TAMPER_") -> "integritas"
         code.endsWith("_BYPASS_TAMPER_DETECTED") -> "integritas"
-        code.startsWith("SCREEN_MIRROR") || code.startsWith("CAST_") -> "mirroring"
         else -> null
     }
 }
