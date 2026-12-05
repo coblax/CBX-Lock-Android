@@ -95,7 +95,8 @@ private val ExactKinds: Map<String, String> = mapOf(
     "APP_RESTARTING" to "mulai_ulang_aplikasi",
     "CBX_SESSION_STARTED" to "sesi_mulai",
     "CBX_SESSION_ENDED" to "sesi_selesai",
-    "EXIT_TO_MENU_REQUESTED" to "sesi_selesai"
+    "EXIT_TO_MENU_REQUESTED" to "sesi_selesai",
+    CbxReportBypassCode to "bypass"
 )
 
 internal fun cbxReportKindFor(code: String): String? {
@@ -437,3 +438,29 @@ internal fun formatCbxReportStatus(raw: String, zone: java.util.TimeZone = java.
         time
     ).joinToString(" · ")
 }
+
+// ---- security bypasses ----
+
+internal const val CbxReportBypassCode = "CBX_BYPASS_STATE"
+
+/**
+ * Bypasses the exam runs with: switched on in Secret Admin on this phone ([device]), carried by
+ * the exam QR ([qr]), and switches whose seal did not match ([tampered], already switched off).
+ */
+internal data class CbxReportBypassState(val device: Set<String>, val qr: Set<String>, val tampered: Set<String>) {
+    val isEmpty: Boolean get() = device.isEmpty() && qr.isEmpty() && tampered.isEmpty()
+
+    /** "perangkat=root,adb | qr=vpn | segel_rusak=root"; "none" keeps an empty group readable. */
+    fun details(): String {
+        fun list(keys: Set<String>) = if (keys.isEmpty()) "none" else keys.sorted().joinToString(",")
+        return "perangkat=${list(device)} | qr=${list(qr - device)} | segel_rusak=${list(tampered)}"
+    }
+
+    /** Heartbeat value: every bypass in effect, "" when none. */
+    fun heartbeat(): String = (device + qr).sorted().joinToString(",")
+}
+
+/** Severe when a seal was broken (someone changed the switches outside Secret Admin). */
+internal fun cbxReportBypassLevel(state: CbxReportBypassState): DiagnosticEventLevel =
+    if (state.tampered.isNotEmpty()) DiagnosticEventLevel.SECURITY else DiagnosticEventLevel.WARNING
+

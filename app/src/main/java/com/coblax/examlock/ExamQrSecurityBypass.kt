@@ -65,6 +65,27 @@ internal fun AdminSettings.isBypassed(bypass: ExamQrSecurityBypass): Boolean = w
 internal fun AdminSettings.activeSecurityBypasses(): Set<ExamQrSecurityBypass> =
     ExamQrSecurityBypass.entries.filterTo(linkedSetOf()) { isBypassed(it) }
 
+/** Bypass switches whose seal did not match (changed outside Secret Admin); they are off now. */
+internal fun AdminSettings.tamperedSecurityBypassKeys(): Set<String> = buildSet {
+    if (screenPinningBypassTampered) add(ExamQrSecurityBypass.ScreenPinning.key)
+    if (accessibilityBypassTampered) add(ExamQrSecurityBypass.Accessibility.key)
+    if (adbBypassTampered) add(ExamQrSecurityBypass.Adb.key)
+    if (rootBypassTampered) add(ExamQrSecurityBypass.Root.key)
+    if (vpnBypassTampered) add(ExamQrSecurityBypass.Vpn.key)
+    if (clipboardBypassTampered) add(ExamQrSecurityBypass.Clipboard.key)
+    if (overlayBypassTampered) add(ExamQrSecurityBypass.Overlay.key)
+    if (geofenceBypassTampered) add(ExamQrSecurityBypass.Geofence.key)
+    if (fakeLocationBypassTampered) add(ExamQrSecurityBypass.FakeLocation.key)
+    if (deviceTimeBypassTampered) add(ExamQrSecurityBypass.DeviceTime.key)
+    if (locationBypassTampered) add("location")
+    if (appSwitchBypassTampered) add(ExamQrSecurityBypass.AppSwitch.key)
+    if (screenRecorderBypassTampered) add(ExamQrSecurityBypass.ScreenRecorder.key)
+    if (displayMirrorBypassTampered) add(ExamQrSecurityBypass.DisplayMirror.key)
+    if (multiWindowBypassTampered) add(ExamQrSecurityBypass.MultiWindow.key)
+    if (reverseEngineeringBypassTampered) add(ExamQrSecurityBypass.ReverseEngineering.key)
+    if (apkIntegrityBypassTampered) add(ExamQrSecurityBypass.ApkIntegrity.key)
+}
+
 /**
  * The settings an exam runs with when its QR carries [bypasses]: each one is switched on
  * for this exam only, on top of the device's own Secret Admin switches, which stay as saved.

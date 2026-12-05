@@ -257,4 +257,20 @@ class CbxReportCoreTest {
         val start = first.copy(kind = "jaringan_putus", detail = mapOf("kode" to "NETWORK_OFFLINE_STARTED"))
         assertNull(mergeCbxReportRepeat(listOf(start), start.copy(id = "s1-6", t = 2_000L)))
     }
+
+    @Test
+    fun bypassStateDetailsAndLevel() {
+        val state = CbxReportBypassState(device = setOf("root", "adb"), qr = setOf("vpn", "root"), tampered = emptySet())
+        assertEquals("perangkat=adb,root | qr=vpn | segel_rusak=none", state.details())
+        assertEquals("adb,root,vpn", state.heartbeat())
+        assertEquals(DiagnosticEventLevel.WARNING, cbxReportBypassLevel(state))
+        val broken = CbxReportBypassState(emptySet(), emptySet(), setOf("root"))
+        assertEquals(DiagnosticEventLevel.SECURITY, cbxReportBypassLevel(broken))
+        assertTrue(CbxReportBypassState(emptySet(), emptySet(), emptySet()).isEmpty)
+        val event = buildCbxReportEvent(CbxReportBypassCode, state.details(), cbxReportBypassLevel(state), "s1", 3, 5L, 7, sendAll = false)!!
+        assertEquals("bypass", event.kind)
+        assertEquals("peringatan", event.level)
+        assertEquals("adb,root", event.detail["perangkat"])
+        assertEquals("none", event.detail["segel_rusak"])
+    }
 }

@@ -81,6 +81,9 @@ internal object CbxReportHub {
     @Volatile private var lastPesertaId: Int? = null
     @Volatile private var sendAll: Boolean = false
     private var sequence = 0L
+    /** Latest bypass state from the exam screen, and the one this session already reported. */
+    @Volatile private var bypassState: CbxReportBypassState? = null
+    private var bypassReported: CbxReportBypassState? = null
 
     fun isEnabled(context: Context): Boolean =
         context.applicationContext
@@ -118,6 +121,7 @@ internal object CbxReportHub {
                 session = UUID.randomUUID().toString().replace("-", "").take(16)
                 sequence = 0
                 openPairs.clear()
+                bypassReported = null
                 lastPesertaId = cbxReportPesertaIdFromUrl(examUrl)
                 sendAll = false
                 persistLocked(context)
@@ -127,6 +131,7 @@ internal object CbxReportHub {
                 details = "profil=$profileName | sdk=${Build.VERSION.SDK_INT}",
                 level = DiagnosticEventLevel.INFO
             )
+            reportBypassIfChanged()
             startLoop()
         }
     }
@@ -176,6 +181,27 @@ internal object CbxReportHub {
     }
 
     /**
+     * Bypasses of the running exam (Secret Admin switches + exam QR + broken seals). Reported once
+     * per session when any is on, and again whenever the set changes (also when all go off).
+     */
+    fun onBypassState(state: CbxReportBypassState) {
+        bypassState = state
+        runCatching { reportBypassIfChanged() }
+    }
+
+    private fun reportBypassIfChanged() {
+        val state = bypassState ?: return
+        if (session == null) return
+        val send = synchronized(lock) {
+            val last = bypassReported
+            if (last == state || (last == null && state.isEmpty)) return@synchronized false
+            bypassReported = state
+            true
+        }
+        if (send) onDiagnostic(CbxReportBypassCode, state.details(), cbxReportBypassLevel(state))
+    }
+
+    /**
      * Session cleared (back to menu, exit). Called before the cookies are cleared: the cookie is
      * captured now and the last events are sent in the background, at most [FinalFlushTimeoutMs].
      */
@@ -188,6 +214,8 @@ internal object CbxReportHub {
             val pesertaId = lastPesertaId
             val finalSession = session ?: return
             stopLoop()
+            // The next exam reports its own bypasses; never carry this one's over.
+            bypassState = null
             scope.launch {
                 withTimeoutOrNull(FinalFlushTimeoutMs) {
                     sendOnce(target, cookie, CbxReportHeartbeat(finalSession, pesertaId, emptyMap()))
@@ -400,6 +428,7 @@ internal object CbxReportHub {
         }
         out["layar"] = if (cbxReportPesertaIdFromUrl(url) != null) "ujian" else "beranda"
         out["antrean"] = queueSize()
+        bypassState?.heartbeat()?.takeIf { it.isNotEmpty() }?.let { out["bypass"] = it }
         return out
     }
 
