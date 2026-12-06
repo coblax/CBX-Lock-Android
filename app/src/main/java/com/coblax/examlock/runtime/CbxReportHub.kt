@@ -92,6 +92,9 @@ internal object CbxReportHub {
     /** Latest bypass state from the exam screen, and the one this session already reported. */
     @Volatile private var bypassState: CbxReportBypassState? = null
     private var bypassReported: CbxReportBypassState? = null
+    /** Bypassed checks whose condition is really on (adb -> "usb"), and the state this session reported. */
+    @Volatile private var bypassedActive: Map<String, String>? = null
+    private var bypassedReported: Map<String, String>? = null
 
     fun isEnabled(context: Context): Boolean =
         context.applicationContext
@@ -142,6 +145,7 @@ internal object CbxReportHub {
                 sequence = 0
                 openPairs.clear()
                 bypassReported = null
+                bypassedReported = null
                 lastPesertaId = cbxReportPesertaIdFromUrl(examUrl)
                 sendAll = false
                 persistLocked(context)
@@ -152,6 +156,7 @@ internal object CbxReportHub {
                 level = DiagnosticEventLevel.INFO
             )
             reportBypassIfChanged()
+            reportBypassedIfChanged()
             startLoop()
         }
     }
@@ -216,6 +221,27 @@ internal object CbxReportHub {
         runCatching { reportBypassIfChanged() }
     }
 
+    /**
+     * Real state of the bypassed checks (USB debugging on while ADB is bypassed, ...). Reported as
+     * one info event per change; the heartbeat carries the current keys as `bypass_aktif`.
+     */
+    fun onBypassedConditions(active: Map<String, String>) {
+        bypassedActive = active
+        runCatching { reportBypassedIfChanged() }
+    }
+
+    private fun reportBypassedIfChanged() {
+        val active = bypassedActive ?: return
+        if (session == null) return
+        val send = synchronized(lock) {
+            val last = bypassedReported
+            if (last == active || (last == null && active.isEmpty())) return@synchronized false
+            bypassedReported = active
+            true
+        }
+        if (send) onDiagnostic(CbxReportBypassedConditionCode, cbxReportBypassedDetails(active), DiagnosticEventLevel.INFO)
+    }
+
     private fun reportBypassIfChanged() {
         val state = bypassState ?: return
         if (session == null) return
@@ -237,6 +263,7 @@ internal object CbxReportHub {
         if (paused) {
             stopLoop()
             bypassState = null
+            bypassedActive = null
             return
         }
         runCatching {
@@ -248,6 +275,7 @@ internal object CbxReportHub {
             stopLoop()
             // The next exam reports its own bypasses; never carry this one's over.
             bypassState = null
+            bypassedActive = null
             scope.launch {
                 withTimeoutOrNull(FinalFlushTimeoutMs) {
                     sendOnce(target, cookie, CbxReportHeartbeat(finalSession, pesertaId, emptyMap()))
@@ -330,8 +358,12 @@ internal object CbxReportHub {
                         if (paused) {
                             // Switched on again: report the current bypasses once more.
                             paused = false
-                            synchronized(lock) { bypassReported = null }
+                            synchronized(lock) {
+                                bypassReported = null
+                                bypassedReported = null
+                            }
                             reportBypassIfChanged()
+                            reportBypassedIfChanged()
                         }
                     }
                 }
@@ -532,6 +564,7 @@ internal object CbxReportHub {
         out["layar"] = if (cbxReportPesertaIdFromUrl(url) != null) "ujian" else "beranda"
         out["antrean"] = queueSize()
         bypassState?.heartbeat()?.takeIf { it.isNotEmpty() }?.let { out["bypass"] = it }
+        bypassedActive?.keys?.takeIf { it.isNotEmpty() }?.let { out["bypass_aktif"] = it.joinToString(",") }
         return out
     }
 

@@ -129,7 +129,8 @@ private val ExactKinds: Map<String, String> = mapOf(
     "CBX_SESSION_STARTED" to "sesi_mulai",
     "CBX_SESSION_ENDED" to "sesi_selesai",
     "EXIT_TO_MENU_REQUESTED" to "sesi_selesai",
-    CbxReportBypassCode to "bypass"
+    CbxReportBypassCode to "bypass",
+    CbxReportBypassedConditionCode to "kondisi_bypass"
 )
 
 internal fun cbxReportKindFor(code: String): String? {
@@ -246,7 +247,8 @@ internal const val CbxReportRepeatWindowMillis = 10_000L
 internal const val CbxReportRepeatKey = "ulang"
 /** Milliseconds from the first to the last merged repeat. */
 internal const val CbxReportRepeatSpanKey = "ulang_rentang_ms"
-private val NeverMerged = setOf("CBX_SESSION_STARTED", "CBX_SESSION_ENDED")
+// State events carry the whole current state: merging two of them would lose the later one.
+private val NeverMerged = setOf("CBX_SESSION_STARTED", "CBX_SESSION_ENDED", CbxReportBypassCode, CbxReportBypassedConditionCode)
 
 /**
  * Same code again within [CbxReportRepeatWindowMillis] of a still-queued event: that event's
@@ -566,4 +568,52 @@ internal data class CbxReportBypassState(val device: Set<String>, val qr: Set<St
 /** Severe when a seal was broken (someone changed the switches outside Secret Admin). */
 internal fun cbxReportBypassLevel(state: CbxReportBypassState): DiagnosticEventLevel =
     if (state.tampered.isNotEmpty()) DiagnosticEventLevel.SECURITY else DiagnosticEventLevel.WARNING
+
+// ---- real state of bypassed checks ----
+
+internal const val CbxReportBypassedConditionCode = "CBX_BYPASSED_CONDITION"
+
+/** What the app still reads while a check is bypassed (the check itself does not block). */
+internal data class CbxReportRealConditions(
+    val developerOptions: Boolean = false,
+    val usbAdb: Boolean = false,
+    val wirelessAdb: Boolean = false,
+    /** Root indicator label, null when no root was found. */
+    val root: String? = null,
+    val bluetooth: Boolean = false,
+    /** Active accessibility service packages, null when none blocks. */
+    val accessibility: List<String>? = null,
+    val virtualEnvironment: Boolean = false,
+    val apkMismatch: Boolean = false
+)
+
+/**
+ * Bypassed checks whose condition is really present on the phone, key = bypass key
+ * ("adb" -> "developer_options,usb"). Checks that are not bypassed are reported by their own events.
+ */
+internal fun cbxReportBypassedActive(bypassed: Set<String>, c: CbxReportRealConditions): Map<String, String> {
+    fun clean(v: String) = v.replace(Regex("[|;\\r\\n=]"), ",").trim().take(120)
+    val out = sortedMapOf<String, String>()
+    if ("adb" in bypassed) {
+        val parts = buildList {
+            if (c.developerOptions) add("developer_options")
+            if (c.usbAdb) add("usb")
+            if (c.wirelessAdb) add("wireless")
+        }
+        if (parts.isNotEmpty()) out["adb"] = parts.joinToString(",")
+    }
+    if ("root" in bypassed && c.root != null) out["root"] = clean(c.root).ifEmpty { "detected" }
+    if ("bluetooth" in bypassed && c.bluetooth) out["bluetooth"] = "on"
+    if ("accessibility" in bypassed && c.accessibility != null) {
+        out["accessibility"] = clean(c.accessibility.distinct().take(3).joinToString(",")).ifEmpty { "on" }
+    }
+    if ("virtual_environment" in bypassed && c.virtualEnvironment) out["virtual_environment"] = "detected"
+    if ("apk_integrity" in bypassed && c.apkMismatch) out["apk_integrity"] = "mismatch"
+    return out
+}
+
+/** "aktif=adb,root | adb=usb | root=Magisk"; "aktif=none" when every bypassed check is off again. */
+internal fun cbxReportBypassedDetails(active: Map<String, String>): String =
+    if (active.isEmpty()) "aktif=none"
+    else (listOf("aktif=${active.keys.joinToString(",")}") + active.map { (k, v) -> "$k=$v" }).joinToString(" | ")
 

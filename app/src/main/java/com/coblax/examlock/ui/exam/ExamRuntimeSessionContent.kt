@@ -23,7 +23,10 @@ import com.coblax.examlock.parseExamParticipantContext
 import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
 import com.coblax.examlock.PreviousExamSessionBreadcrumbCodes
 import com.coblax.examlock.PreviousExamSessionBreadcrumbStore
+import com.coblax.examlock.runtime.CbxReportHub
+import com.coblax.examlock.runtime.CbxReportRealConditions
 import com.coblax.examlock.runtime.TelegramMessageQueueHolder
+import com.coblax.examlock.runtime.cbxReportBypassedActive
 import com.coblax.examlock.ui.dialog.TelegramAuditProminentDisclosureDialog
 import com.coblax.examlock.VpnBypassState
 import kotlinx.coroutines.delay
@@ -118,6 +121,39 @@ internal fun ExamRuntimeSessionContent(
     var virtualEnvironmentDetected by core.securityUiState.virtualEnvironmentDetected
     var bluetoothViolationCount by core.securityUiState.bluetoothViolationCount
     var showBluetoothViolationDialog by core.securityUiState.showBluetoothViolationDialog
+    // Exam server report: real state of the checks that run bypassed (one event per change).
+    val accessibilityInspectionForReport = core.securityUiState.accessibilityInspection.value
+    LaunchedEffect(
+        core.bypass.bypassAdb, core.bypass.bypassRoot, core.bypass.bypassBluetooth, core.bypass.bypassAccessibility,
+        core.bypass.bypassVirtualEnvironment, core.bypass.bypassApkIntegrity,
+        adbInspection, rootSecurityStatus, bluetoothEnabled, accessibilityServiceEnabled,
+        accessibilityInspectionForReport, virtualEnvironmentDetected, signatureMismatchDetected
+    ) {
+        val bypassed = buildSet {
+            if (core.bypass.bypassAdb) add("adb")
+            if (core.bypass.bypassRoot) add("root")
+            if (core.bypass.bypassBluetooth) add("bluetooth")
+            if (core.bypass.bypassAccessibility) add("accessibility")
+            if (core.bypass.bypassVirtualEnvironment) add("virtual_environment")
+            if (core.bypass.bypassApkIntegrity) add("apk_integrity")
+        }
+        CbxReportHub.onBypassedConditions(
+            cbxReportBypassedActive(
+                bypassed,
+                CbxReportRealConditions(
+                    developerOptions = adbInspection.developerOptionsEnabled,
+                    usbAdb = adbInspection.adbEnabled,
+                    wirelessAdb = adbInspection.wirelessAdbEnabled,
+                    root = rootSecurityStatus.primaryIndicatorLabel.takeIf { rootSecurityStatus.detected },
+                    bluetooth = bluetoothEnabled,
+                    accessibility = accessibilityInspectionForReport.effectivePackages
+                        .takeIf { accessibilityServiceEnabled },
+                    virtualEnvironment = virtualEnvironmentDetected,
+                    apkMismatch = signatureMismatchDetected
+                )
+            )
+        )
+    }
     var deviceTimeSecurityStatus by core.deviceTimeSecurityStatusState
     var clipboardViolationCount by core.clipboardUiState.clipboardViolationCount
     var lastClipboardConfirmedAt by core.clipboardUiState.lastClipboardConfirmedAt

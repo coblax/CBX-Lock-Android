@@ -246,6 +246,30 @@ class CbxReportCoreTest {
     }
 
     @Test
+    fun bypassedConditionsOnlyForBypassedChecks() {
+        val c = CbxReportRealConditions(
+            developerOptions = true, usbAdb = true, root = "Magisk | su", bluetooth = true,
+            accessibility = listOf("com.a", "com.a"), virtualEnvironment = true
+        )
+        val active = cbxReportBypassedActive(setOf("adb", "root", "accessibility", "apk_integrity"), c)
+        assertEquals(mapOf("accessibility" to "com.a", "adb" to "developer_options,usb", "root" to "Magisk , su"), active)
+        assertEquals("aktif=accessibility,adb,root | accessibility=com.a | adb=developer_options,usb | root=Magisk , su", cbxReportBypassedDetails(active))
+        assertEquals("aktif=none", cbxReportBypassedDetails(emptyMap()))
+        assertTrue(cbxReportBypassedActive(setOf("adb"), CbxReportRealConditions()).isEmpty())
+        val parsed = cbxReportDetail(CbxReportBypassedConditionCode, cbxReportBypassedDetails(active), unknownKind = false)
+        assertEquals("developer_options,usb", parsed["adb"])
+        assertEquals("kondisi_bypass", cbxReportKindFor(CbxReportBypassedConditionCode))
+    }
+
+    @Test
+    fun stateEventsAreNeverMerged() {
+        val a = CbxReportEvent("s-1", "bypass", "peringatan", 1_000L, "s", null, null, mapOf("kode" to CbxReportBypassCode, "perangkat" to "adb"))
+        assertNull(mergeCbxReportRepeat(listOf(a), a.copy(id = "s-2", t = 2_000L, detail = mapOf("kode" to CbxReportBypassCode, "perangkat" to "none"))))
+        val b = a.copy(kind = "kondisi_bypass", detail = mapOf("kode" to CbxReportBypassedConditionCode))
+        assertNull(mergeCbxReportRepeat(listOf(b), b.copy(id = "s-3", t = 2_000L)))
+    }
+
+    @Test
     fun queueLimitFollowsMemoryTier() {
         assertEquals(2000, cbxReportQueueLimit(LowRamTier.Normal))
         assertEquals(500, cbxReportQueueLimit(LowRamTier.Low))
