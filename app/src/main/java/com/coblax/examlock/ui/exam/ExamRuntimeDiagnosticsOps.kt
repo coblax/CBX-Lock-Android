@@ -540,6 +540,8 @@ internal class ExamRuntimeDiagnosticsOps(
         extraContext: String? = null
     ) {
         val details = currentOverlayEventDetails(signal, extraContext)
+        // Overlay events skip recordAction, so they are reported to CBX Exam System here.
+        CbxReportHub.onDiagnostic(code, details, level)
         securityUiState.lastOverlayTrigger.value = signal.diagnosticLabel()
         securityUiState.lastOverlayAt.value = diagnosticTimestamp()
         securityUiState.lastOverlayContext.value = details
