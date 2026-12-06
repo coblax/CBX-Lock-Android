@@ -114,9 +114,8 @@ internal object CbxReportHub {
                 } else {
                     emptyList()
                 }
-                // Events of an earlier session without a pesertaId could belong to another student
-                // who used this phone; the server checks the owner of the ones that have it.
-                queue = stored.filter { it.pesertaId != null }.toMutableList()
+                // Events without a pesertaId (before login) survive an app restart for a short while only.
+                queue = restoreCbxReportQueue(stored, System.currentTimeMillis()).toMutableList()
                 origin = newOrigin
                 session = UUID.randomUUID().toString().replace("-", "").take(16)
                 sequence = 0

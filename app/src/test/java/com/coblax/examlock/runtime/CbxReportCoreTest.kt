@@ -81,7 +81,7 @@ class CbxReportCoreTest {
     fun detailIsCappedAndKeysSanitized() {
         val many = (1..40).joinToString(" | ") { "key-$it=${"v".repeat(400)}" }
         val detail = cbxReportDetail("X", many, unknownKind = false)
-        assertEquals(18, detail.size)
+        assertEquals(17, detail.size)
         assertTrue(detail.containsKey("key_1"))
         assertTrue(detail.values.all { it.length <= 300 })
     }
@@ -245,13 +245,28 @@ class CbxReportCoreTest {
     }
 
     @Test
+    fun restoredQueueKeepsRecentEventsWithoutPeserta() {
+        val now = 10_000_000L
+        val withPeserta = CbxReportEvent("a-1", "root", "berat", now - 40 * 60_000L, "a", 7, null, mapOf("kode" to "ROOT"))
+        val recent = withPeserta.copy(id = "a-2", t = now - 5 * 60_000L, pesertaId = null)
+        val old = recent.copy(id = "a-3", t = now - 31 * 60_000L)
+        val restored = restoreCbxReportQueue(listOf(withPeserta, recent, old), now)
+        assertEquals(listOf("a-1", "a-2"), restored.map { it.id })
+        assertNull(restored[0].detail["sesi_lalu"])
+        assertEquals("1", restored[1].detail["sesi_lalu"])
+        assertEquals("a", restored[1].session)
+    }
+
+    @Test
     fun repeatsWithinWindowAreCounted() {
         val first = CbxReportEvent("s1-1", "pindah_aplikasi", "berat", 1_000L, "s1", 7, null, mapOf("kode" to "APP_SWITCH_DETECTED"))
         val again = first.copy(id = "s1-2", t = 5_000L)
         val q1 = mergeCbxReportRepeat(listOf(first), again)!!
         assertEquals("2", q1[0].detail["ulang"])
+        assertEquals("4000", q1[0].detail["ulang_rentang_ms"])
         val q2 = mergeCbxReportRepeat(q1, first.copy(id = "s1-3", t = 9_000L))!!
         assertEquals("3", q2[0].detail["ulang"])
+        assertEquals("8000", q2[0].detail["ulang_rentang_ms"])
         assertNull(mergeCbxReportRepeat(q2, first.copy(id = "s1-4", t = 12_000L)))
         assertNull(mergeCbxReportRepeat(q2, first.copy(id = "s1-5", t = 5_000L, detail = mapOf("kode" to "OVERLAY_TOUCH_DETECTED"))))
         val start = first.copy(kind = "jaringan_putus", detail = mapOf("kode" to "NETWORK_OFFLINE_STARTED"))

@@ -128,7 +128,7 @@ internal fun refreshExamRuntimeBluetoothSecurity(
     if (!bypassBluetooth && triggerViolation && examSessionStarted && enabledNow) {
         callbacks.recordAction(
             "BLUETOOTH_ENABLED_DURING_EXAM",
-            "-",
+            bluetoothReportDetail(bluetoothPermissionGranted),
             DiagnosticEventLevel.SECURITY
         )
         callbacks.incrementBluetoothViolationCount()
@@ -299,7 +299,7 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
         ) {
             callbacks.recordAction(
                 "ACCESSIBILITY_ENABLED_DURING_EXAM",
-                "-",
+                accessibilityReportDetail(latestAccessibilityInspection),
                 DiagnosticEventLevel.SECURITY
             )
             callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Accessibility Service Detected", "Accessibility Service Terdeteksi"))
@@ -312,7 +312,7 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
         if (!bypassAdb && !callbacks.getDeveloperOptionsEnabled() && latestAdbInspection.developerOptionsEnabled) {
             callbacks.recordAction(
                 "DEVELOPER_OPTIONS_ENABLED_DURING_EXAM",
-                "-",
+                adbReportDetail(latestAdbInspection),
                 DiagnosticEventLevel.SECURITY
             )
             callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Developer Mode Active", "Developer Mode Aktif"))
@@ -325,7 +325,7 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
         if (!bypassAdb && !callbacks.getAdbEnabled() && latestAdbInspection.adbEnabled) {
             callbacks.recordAction(
                 "ADB_ENABLED_DURING_EXAM",
-                "-",
+                adbReportDetail(latestAdbInspection),
                 DiagnosticEventLevel.SECURITY
             )
             callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "USB Debugging (ADB) Active", "USB Debugging (ADB) Aktif"))
@@ -338,7 +338,7 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
         if (!bypassAdb && !callbacks.getWirelessAdbEnabled() && latestAdbInspection.wirelessAdbEnabled) {
             callbacks.recordAction(
                 "WIRELESS_ADB_ENABLED_DURING_EXAM",
-                "-",
+                adbReportDetail(latestAdbInspection),
                 DiagnosticEventLevel.SECURITY
             )
             callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Wireless Debugging (ADB Wi-Fi) Active", "Wireless Debugging (ADB Wi-Fi) Aktif"))
@@ -351,7 +351,7 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
         if (!bypassRoot && !callbacks.getRootDetected() && latestRootSecurityStatus.detected) {
             callbacks.recordAction(
                 "ROOT_INDICATOR_DETECTED",
-                "-",
+                rootReportDetail(latestRootSecurityStatus),
                 DiagnosticEventLevel.SECURITY
             )
             callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Rooted Device Detected", "Root Device Terdeteksi"))
@@ -726,4 +726,45 @@ internal class ExamRuntimeSecurityOps(
             )
         )
     }
+}
+
+// ---- report details (no personal data: package names, flags and counts only) ----
+
+private fun bluetoothReportDetail(permissionGranted: Boolean): String =
+    "state=ON | permission=${if (permissionGranted) "granted" else "denied"}"
+
+private fun accessibilityReportDetail(inspection: AccessibilityInspectionResult): String {
+    val packages = inspection.effectivePackages.distinct()
+    return listOf(
+        "service_package=${packages.firstOrNull() ?: "-"}",
+        "services=${packages.take(5).joinToString(",").ifBlank { "-" }}",
+        "service_count=${inspection.effectiveServiceComponents.size}",
+        "risky=${inspection.riskyPackages.take(5).joinToString(",").ifBlank { "-" }}",
+        "touch_exploration=${inspection.touchExplorationEnabled}"
+    ).joinToString(" | ")
+}
+
+private fun adbReportDetail(inspection: AdbInspection): String =
+    listOf(
+        "developer_options=${inspection.developerOptionsEnabled}",
+        "adb=${inspection.adbEnabled}",
+        "wireless_adb=${inspection.wirelessAdbEnabled}",
+        "adb_secure_prop=${inspection.adbSecureProperty.ifBlank { "-" }}"
+    ).joinToString(" | ")
+
+private fun rootReportDetail(status: com.coblax.examlock.RootSecurityStatus): String {
+    val d = status.details
+    return listOf(
+        "indicator=${status.primaryIndicatorLabel}",
+        "evidence=${status.evidenceSummary.replace(";", ",")}",
+        "root_packages=${d.foundRootPackages.take(5).joinToString(",").ifBlank { "-" }}",
+        "su_binary=${d.hasSuBinary || d.rootBinaryPaths.isNotEmpty()}",
+        "magisk=${d.magiskPaths.isNotEmpty()}",
+        "zygisk=${d.zygiskDetected}",
+        "xposed=${d.xposedBridgeDetected}",
+        "bootloader_unlocked=${d.bootloaderUnlocked}",
+        "verified_boot=${d.verifiedBootState.ifBlank { "-" }}",
+        "selinux=${when { d.selinuxEnabled == false -> "disabled"; status.selinuxPermissive -> "permissive"; d.selinuxEnforced == true -> "enforcing"; else -> "-" }}",
+        "build_type=${d.roBuildType.ifBlank { "-" }}"
+    ).joinToString(" | ")
 }

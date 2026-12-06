@@ -23,6 +23,9 @@ internal const val CbxReportDefaultHeartbeatSeconds = 30
 internal const val CbxReportQueueMaxEntries = 500
 internal const val CbxReportQueueMaxAgeMillis = 48L * 3600_000L
 internal const val CbxReportDisabledRecheckMillis = 5L * 60_000L
+/** Events without a pesertaId from an earlier app run are kept this long (e.g. before login, app restarted). */
+internal const val CbxReportPreviousRunKeepMillis = 30L * 60_000L
+internal const val CbxReportPreviousRunKey = "sesi_lalu"
 
 /** One event as the server stores it. `t` is the phone clock (epoch ms); the server corrects drift. */
 internal data class CbxReportEvent(
@@ -147,8 +150,8 @@ internal fun cbxReportDetail(code: String, details: String, unknownKind: Boolean
     if (unknownKind) out["jenisAsli"] = code.lowercase(Locale.ROOT)
     for (raw in details.split(" | ", "\n", ";")) {
         val part = raw.trim()
-        // Two keys stay free for `catatan` and the repeat count `ulang` (server keeps 20 keys).
-        if (out.size >= MaxDetailKeys - 2) break
+        // Three keys stay free for `catatan`, the repeat count `ulang` and its span (server keeps 20 keys).
+        if (out.size >= MaxDetailKeys - 3) break
         val eq = part.indexOf('=')
         if (eq <= 0) {
             if (FreeToken.matches(part) && part != "-" && notes.size < 8) notes += part
@@ -211,11 +214,14 @@ internal fun closeCbxReportPair(
 
 internal const val CbxReportRepeatWindowMillis = 10_000L
 internal const val CbxReportRepeatKey = "ulang"
+/** Milliseconds from the first to the last merged repeat. */
+internal const val CbxReportRepeatSpanKey = "ulang_rentang_ms"
 private val NeverMerged = setOf("CBX_SESSION_STARTED", "CBX_SESSION_ENDED")
 
 /**
  * Same code again within [CbxReportRepeatWindowMillis] of a still-queued event: that event's
- * `ulang` count goes up instead of queueing a new one. Null = not merged (queue the event).
+ * `ulang` count goes up (and `ulang_rentang_ms` = time from the first to the latest repeat)
+ * instead of queueing a new one. Null = not merged (queue the event).
  */
 internal fun mergeCbxReportRepeat(queue: List<CbxReportEvent>, event: CbxReportEvent): List<CbxReportEvent>? {
     val code = event.detail["kode"] ?: return null
@@ -228,7 +234,12 @@ internal fun mergeCbxReportRepeat(queue: List<CbxReportEvent>, event: CbxReportE
     val first = queue[i]
     val count = (first.detail[CbxReportRepeatKey]?.toIntOrNull() ?: 1) + 1
     val updated = queue.toMutableList()
-    updated[i] = first.copy(detail = LinkedHashMap(first.detail).apply { put(CbxReportRepeatKey, count.toString()) })
+    updated[i] = first.copy(
+        detail = LinkedHashMap(first.detail).apply {
+            put(CbxReportRepeatKey, count.toString())
+            put(CbxReportRepeatSpanKey, (event.t - first.t).toString())
+        }
+    )
     return updated
 }
 
@@ -416,6 +427,21 @@ internal fun deserializeCbxReportQueue(raw: String?, nowMillis: Long): List<CbxR
     }
     return out
 }
+
+/**
+ * Queue restored when a new session starts. Events with a pesertaId are kept (the server checks their
+ * owner). Events without one (before login / outside an exam) could belong to another student who used
+ * this phone, so only recent ones are kept and they are marked `sesi_lalu=1`; they keep their old session id.
+ */
+internal fun restoreCbxReportQueue(stored: List<CbxReportEvent>, nowMillis: Long): List<CbxReportEvent> =
+    stored.mapNotNull { e ->
+        when {
+            e.pesertaId != null -> e
+            nowMillis - e.t > CbxReportPreviousRunKeepMillis -> null
+            CbxReportPreviousRunKey in e.detail -> e
+            else -> e.copy(detail = LinkedHashMap(e.detail).apply { put(CbxReportPreviousRunKey, "1") })
+        }
+    }
 
 /** Adds an event, keeping the newest entries: severe events are kept over info when full. */
 internal fun appendCbxReportQueue(queue: List<CbxReportEvent>, event: CbxReportEvent): List<CbxReportEvent> {
