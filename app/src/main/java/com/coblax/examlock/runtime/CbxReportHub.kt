@@ -55,10 +55,12 @@ internal object CbxReportHub {
     private const val KeyOrigin = "origin"
     private const val KeyDeviceId = "device_id"
     private const val KeyLastStatus = "last_status"
+    private const val KeyAbsentOrigin = "absent_origin"
+    private const val KeyAbsentUntil = "absent_until"
+    private const val MaxMovesPerSession = 2
     private const val ConnectTimeoutMs = 10_000
     private const val ReadTimeoutMs = 15_000
     private const val MaxResponseBytes = 16 * 1024
-    private const val NetworkRetryMs = 30_000L
     private const val FinalFlushTimeoutMs = 5_000L
 
     private val lock = Any()
@@ -77,6 +79,12 @@ internal object CbxReportHub {
     @Volatile private var userAgent: String = ""
     @Volatile private var hostHeaders: ExamHostHeaders? = null
     @Volatile private var lowRam: Boolean = false
+    @Volatile private var tier: LowRamTier = LowRamTier.Normal
+    /** Server switched reports off or has no API: events are not even queued. */
+    @Volatile private var paused: Boolean = false
+    /** Queue changed since it was last written to disk. */
+    @Volatile private var dirty: Boolean = false
+    @Volatile private var lastPersistAt: Long = 0L
     @Volatile private var profileName: String = "normal"
     @Volatile private var lastPesertaId: Int? = null
     @Volatile private var sendAll: Boolean = false
@@ -105,17 +113,30 @@ internal object CbxReportHub {
                 userAgent = webView.settings.userAgentString.orEmpty()
                 hostHeaders = buildExamHostHeaders(examUrl, appKey)
                 lowRam = lowRamProfile.tier != LowRamTier.Normal
+                tier = lowRamProfile.tier
                 profileName = lowRamProfile.tier.name.lowercase(Locale.ROOT)
                 // A new WebView of the same running session (renderer restart): keep the session.
                 if (session != null && origin == newOrigin && loopJob?.isActive == true) return
                 val prefs = prefs(context)
+                // This server had no report API a short while ago: stay completely silent (no queue, no requests).
+                if (prefs.getString(KeyAbsentOrigin, null) == newOrigin &&
+                    prefs.getLong(KeyAbsentUntil, 0L) > System.currentTimeMillis()
+                ) {
+                    loopJob?.cancel()
+                    loopJob = null
+                    session = null
+                    queue = ArrayList()
+                    return
+                }
                 val stored = if (prefs.getString(KeyOrigin, null) == newOrigin) {
                     deserializeCbxReportQueue(prefs.getString(KeyQueue, null), System.currentTimeMillis())
                 } else {
                     emptyList()
                 }
                 // Events without a pesertaId (before login) survive an app restart for a short while only.
-                queue = restoreCbxReportQueue(stored, System.currentTimeMillis()).toMutableList()
+                queue = trimCbxReportQueue(restoreCbxReportQueue(stored, System.currentTimeMillis()), cbxReportQueueLimit(tier))
+                    .toMutableList()
+                paused = false
                 origin = newOrigin
                 session = UUID.randomUUID().toString().replace("-", "").take(16)
                 sequence = 0
@@ -142,7 +163,9 @@ internal object CbxReportHub {
      */
     fun onDiagnostic(code: String, details: String, level: DiagnosticEventLevel) {
         val currentSession = session ?: return
+        if (paused) return
         runCatching {
+            val limit = cbxReportQueueLimit(tier)
             val wakeUp = synchronized(lock) {
                 sequence += 1
                 // Queued even when unmapped: the server may ask for every event (test mode). Unmapped
@@ -157,11 +180,12 @@ internal object CbxReportHub {
                     pesertaId = lastPesertaId,
                     sendAll = true
                 ) ?: return@synchronized false
+                dirty = true
                 val open = cbxReportPairStartOf(code)?.let { openPairs.remove(it) }
                 if (open != null) {
                     val (closed, extra) = closeCbxReportPair(queue, open, event)
                     queue = closed.toMutableList()
-                    extra?.let { queue = appendCbxReportQueue(queue, it).toMutableList() }
+                    extra?.let { queue = appendCbxReportQueue(queue, it, limit).toMutableList() }
                     return@synchronized false
                 }
                 if (cbxReportIsPairStart(code)) {
@@ -172,10 +196,14 @@ internal object CbxReportHub {
                     queue = merged.toMutableList()
                     return@synchronized false
                 }
-                queue = appendCbxReportQueue(queue, event).toMutableList()
+                queue = appendCbxReportQueue(queue, event, limit).toMutableList()
                 event.level == "berat"
             }
-            if (wakeUp) wake.trySend(Unit)
+            if (wakeUp) {
+                // Severe: on disk at once (the phone may kill the app while offline), then try to send.
+                persistIfDue(severe = true)
+                wake.trySend(Unit)
+            }
         }
     }
 
@@ -206,6 +234,11 @@ internal object CbxReportHub {
      */
     fun detach(reason: String) {
         if (session == null) return
+        if (paused) {
+            stopLoop()
+            bypassState = null
+            return
+        }
         runCatching {
             onDiagnostic("CBX_SESSION_ENDED", "alasan=$reason", DiagnosticEventLevel.INFO)
             val target = origin ?: return
@@ -250,30 +283,57 @@ internal object CbxReportHub {
 
     private suspend fun runLoop(mySession: String) {
         var discovery: CbxReportDiscovery? = null
+        var failures = 0
+        var moves = 0
         while (scope.isActive && session == mySession) {
             val target = origin ?: return
             if (discovery == null || !discovery.enabled) {
-                val (status, body) = request(target, "GET", null, null) ?: run {
-                    waitFor(NetworkRetryMs); null
-                } ?: continue
-                if (status == 404) {
-                    // Older server without the report API: stay silent for this session.
-                    saveStatus("HTTP 404", 0)
-                    synchronized(lock) { queue.clear() }
-                    return
-                }
-                discovery = parseCbxReportDiscovery(status, body)
-                if (discovery == null) {
-                    saveStatus("HTTP $status", queueSize())
-                    waitFor(NetworkRetryMs)
+                val answer = request(target, "GET", null, null)
+                if (answer == null) {
+                    failures += 1
+                    saveStatus("offline", queueSize())
+                    persistIfDue(severe = false)
+                    waitFor(cbxReportRetryMillis(failures, networkError = true), wakeable = false)
                     continue
                 }
-                sendAll = discovery.sendAll
-                if (!discovery.enabled) {
-                    saveStatus("NONAKTIF", 0)
-                    synchronized(lock) { queue.clear() }
-                    waitFor(CbxReportDisabledRecheckMillis)
-                    continue
+                when (val probe = classifyCbxReportProbe(answer.status, answer.body, answer.location, target)) {
+                    is CbxReportProbe.Absent -> {
+                        // Older server or another exam system: silent until the next session (and 6 h for this server).
+                        goSilent(target, "TIDAK ADA API (HTTP ${answer.status})")
+                        return
+                    }
+                    is CbxReportProbe.Moved -> {
+                        moves += 1
+                        if (moves > MaxMovesPerSession) {
+                            goSilent(target, "REDIRECT")
+                            return
+                        }
+                        origin = probe.origin
+                        continue
+                    }
+                    is CbxReportProbe.Temporary -> {
+                        failures += 1
+                        saveStatus("HTTP ${answer.status}", queueSize())
+                        persistIfDue(severe = false)
+                        waitFor(cbxReportRetryMillis(failures, networkError = false), wakeable = false)
+                        continue
+                    }
+                    is CbxReportProbe.Found -> {
+                        failures = 0
+                        discovery = probe.discovery
+                        sendAll = probe.discovery.sendAll
+                        if (!probe.discovery.enabled) {
+                            pauseAndClear("NONAKTIF")
+                            waitFor(CbxReportDisabledRecheckMillis, wakeable = false)
+                            continue
+                        }
+                        if (paused) {
+                            // Switched on again: report the current bypasses once more.
+                            paused = false
+                            synchronized(lock) { bypassReported = null }
+                            reportBypassIfChanged()
+                        }
+                    }
                 }
             }
             val (url, cookie) = readPage()
@@ -281,6 +341,7 @@ internal object CbxReportHub {
             val heartbeat = CbxReportHeartbeat(mySession, lastPesertaId, heartbeatStatus(url))
             when (val outcome = sendOnce(target, cookie, heartbeat)) {
                 is CbxReportOutcome.Accepted -> {
+                    failures = 0
                     sendAll = outcome.sendAll
                     discovery = discovery.copy(heartbeatSeconds = outcome.heartbeatSeconds, sendAll = outcome.sendAll)
                     if (queueSize() > 0) waitFor(1_000L)
@@ -288,7 +349,8 @@ internal object CbxReportHub {
                 }
                 is CbxReportOutcome.Disabled -> {
                     discovery = discovery.copy(enabled = false)
-                    waitFor(outcome.retryAfterMillis)
+                    pauseAndClear("NONAKTIF")
+                    waitFor(outcome.retryAfterMillis, wakeable = false)
                 }
                 is CbxReportOutcome.Retry -> waitFor(outcome.retryAfterMillis, wakeable = false)
                 is CbxReportOutcome.DropBatch -> waitFor(1_000L)
@@ -296,9 +358,49 @@ internal object CbxReportHub {
                     synchronized(lock) { queue.clear() }
                     return
                 }
-                null -> waitFor(NetworkRetryMs)
+                null -> {
+                    // Unreachable: keep the queue on disk now and then, back off up to 2 min.
+                    failures += 1
+                    persistIfDue(severe = false)
+                    waitFor(cbxReportRetryMillis(failures, networkError = true), wakeable = false)
+                }
             }
         }
+    }
+
+    /** Admin switched reports off: drop what is queued and stop queuing until it is on again. */
+    private fun pauseAndClear(label: String) {
+        paused = true
+        saveStatus(label, 0)
+        synchronized(lock) {
+            queue.clear()
+            appContext?.let { persistLocked(it) }
+        }
+    }
+
+    /** No report API on this server: nothing more is queued or sent; remembered for 6 hours. */
+    private fun goSilent(target: String, label: String) {
+        pauseAndClear(label)
+        appContext?.let {
+            prefs(it).edit()
+                .putString(KeyAbsentOrigin, target)
+                .putLong(KeyAbsentUntil, System.currentTimeMillis() + CbxReportAbsentRememberMillis)
+                .apply()
+        }
+    }
+
+    /**
+     * Writes the queue to disk when it changed and is due: severe events at most every 10 s,
+     * otherwise every 2 min (3 min on Ultra) while nothing can be sent. Off the caller's thread.
+     */
+    private fun persistIfDue(severe: Boolean) {
+        val context = appContext ?: return
+        if (!dirty) return
+        val now = System.currentTimeMillis()
+        val gap = if (severe) CbxReportSeverePersistMinMillis else cbxReportOfflinePersistMillis(tier)
+        if (now - lastPersistAt < gap) return
+        lastPersistAt = now
+        scope.launch { synchronized(lock) { persistLocked(context) } }
     }
 
     /** One POST with the next batch; applies the answer to the queue. Null = network error. */
@@ -347,8 +449,10 @@ internal object CbxReportHub {
 
     // ---- HTTP ----
 
-    /** (status, body) or null on a network error. Same headers as the exam WebView. */
-    private fun request(target: String, method: String, body: String?, cookie: String?): Pair<Int, String?>? =
+    private data class HttpAnswer(val status: Int, val body: String?, val location: String?)
+
+    /** Status, body and redirect target, or null on a network error. Same headers as the exam WebView. */
+    private fun request(target: String, method: String, body: String?, cookie: String?): HttpAnswer? =
         runCatching {
             val url = target + CbxReportPath
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -373,7 +477,7 @@ internal object CbxReportHub {
                 }
                 val status = connection.responseCode
                 val stream = if (status >= 400) connection.errorStream else connection.inputStream
-                status to stream?.use { readLimited(it) }
+                HttpAnswer(status, stream?.use { readLimited(it) }, connection.getHeaderField("Location"))
             } finally {
                 connection.disconnect()
             }
@@ -466,6 +570,8 @@ internal object CbxReportHub {
     private fun queueSize(): Int = synchronized(lock) { queue.size }
 
     private fun persistLocked(context: Context) {
+        dirty = false
+        lastPersistAt = System.currentTimeMillis()
         prefs(context).edit()
             .putString(KeyOrigin, origin)
             .putString(KeyQueue, serializeCbxReportQueue(queue))

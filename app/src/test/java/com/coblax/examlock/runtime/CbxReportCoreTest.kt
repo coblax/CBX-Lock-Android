@@ -1,5 +1,6 @@
 package com.coblax.examlock.runtime
 
+import com.coblax.examlock.LowRamTier
 import com.coblax.examlock.model.DiagnosticEventLevel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -242,6 +243,44 @@ class CbxReportCoreTest {
         assertEquals("s1-1", JSONObject(buildCbxReportBody(1L, device, null, listOf(extra))).getJSONArray("kejadian").getJSONObject(0).getString("akhirDari"))
         val back = deserializeCbxReportQueue(serializeCbxReportQueue(listOf(extra.copy(t = 100L))), 200L)
         assertEquals("s1-1", back[0].endOf)
+    }
+
+    @Test
+    fun queueLimitFollowsMemoryTier() {
+        assertEquals(2000, cbxReportQueueLimit(LowRamTier.Normal))
+        assertEquals(500, cbxReportQueueLimit(LowRamTier.Low))
+        assertEquals(300, cbxReportQueueLimit(LowRamTier.Ultra))
+        assertEquals(180_000L, cbxReportOfflinePersistMillis(LowRamTier.Ultra))
+    }
+
+    @Test
+    fun trimDropsOldestInfoFirst() {
+        fun e(id: String, level: String) = CbxReportEvent(id, "x", level, 1L, "s", null, null, emptyMap())
+        val q = listOf(e("1", "berat"), e("2", "info"), e("3", "peringatan"), e("4", "info"), e("5", "berat"))
+        assertEquals(listOf("1", "3", "5"), trimCbxReportQueue(q, 3).map { it.id })
+        assertEquals(listOf("3", "5"), trimCbxReportQueue(q, 2).map { it.id })
+        assertEquals(q, trimCbxReportQueue(q, 10))
+        assertEquals(listOf("1", "3", "4", "5"), appendCbxReportQueue(q.take(4), e("5", "berat"), 4).map { it.id })
+    }
+
+    @Test
+    fun probeTellsMissingApiFromTemporaryErrors() {
+        val t = "http://exam.sch.id"
+        val ok = """{"ok":true,"v":1,"aktif":true,"detakDetik":30}"""
+        assertTrue(classifyCbxReportProbe(200, ok, null, t) is CbxReportProbe.Found)
+        assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(404, "<html>", null, t))
+        assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(200, "<html>login</html>", null, t))
+        assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(302, null, "http://exam.sch.id/login", t))
+        assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(301, null, "https://other.id/api/lock/laporan", t))
+        assertEquals(CbxReportProbe.Moved("https://exam.sch.id"), classifyCbxReportProbe(301, null, "https://exam.sch.id/api/lock/laporan", t))
+        assertEquals(CbxReportProbe.Temporary, classifyCbxReportProbe(502, "<html>Bad gateway</html>", null, t))
+        assertEquals(CbxReportProbe.Temporary, classifyCbxReportProbe(503, null, null, t))
+    }
+
+    @Test
+    fun retryBacksOff() {
+        assertEquals(listOf(30_000L, 60_000L, 120_000L, 120_000L), (1..4).map { cbxReportRetryMillis(it, networkError = true) })
+        assertEquals(listOf(30_000L, 60_000L, 120_000L, 300_000L, 600_000L, 600_000L), (1..6).map { cbxReportRetryMillis(it, networkError = false) })
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.coblax.examlock.runtime
 
+import com.coblax.examlock.LowRamTier
 import com.coblax.examlock.model.DiagnosticEventLevel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,12 +21,41 @@ internal const val CbxReportPath = "/api/lock/laporan"
 internal const val CbxReportMaxEventsPerPost = 50
 internal const val CbxReportMaxBytes = 64 * 1024
 internal const val CbxReportDefaultHeartbeatSeconds = 30
+/** Queue limit of the Low tier (and the default); see [cbxReportQueueLimit]. */
 internal const val CbxReportQueueMaxEntries = 500
 internal const val CbxReportQueueMaxAgeMillis = 48L * 3600_000L
 internal const val CbxReportDisabledRecheckMillis = 5L * 60_000L
 /** Events without a pesertaId from an earlier app run are kept this long (e.g. before login, app restarted). */
 internal const val CbxReportPreviousRunKeepMillis = 30L * 60_000L
 internal const val CbxReportPreviousRunKey = "sesi_lalu"
+/** A server without the report API (404 / not CBX) is not asked again for this long. */
+internal const val CbxReportAbsentRememberMillis = 6L * 3600_000L
+/** A severe event is written to disk right away, but not more often than this. */
+internal const val CbxReportSeverePersistMinMillis = 10_000L
+
+/**
+ * Queue size per memory tier. The whole queue is rewritten to SharedPreferences after every
+ * answer (~300 bytes per event), so weak phones keep a smaller one: Normal ~700 KB, Ultra ~100 KB.
+ */
+internal fun cbxReportQueueLimit(tier: LowRamTier): Int = when (tier) {
+    LowRamTier.Normal -> 2000
+    LowRamTier.Low -> CbxReportQueueMaxEntries
+    LowRamTier.Ultra -> 300
+}
+
+/** While the server cannot be reached, the queue is still saved to disk this often. */
+internal fun cbxReportOfflinePersistMillis(tier: LowRamTier): Long =
+    if (tier == LowRamTier.Ultra) 180_000L else 120_000L
+
+/**
+ * Wait before asking again: network errors 30 s -> 60 s -> 120 s (cap), server errors
+ * (5xx, gateway pages) 30 s -> 1 -> 2 -> 5 -> 10 min (cap), so a broken server is not hammered.
+ */
+internal fun cbxReportRetryMillis(failures: Int, networkError: Boolean): Long {
+    val steps = if (networkError) longArrayOf(30_000L, 60_000L, 120_000L)
+    else longArrayOf(30_000L, 60_000L, 120_000L, 300_000L, 600_000L)
+    return steps[(failures - 1).coerceIn(0, steps.size - 1)]
+}
 
 /** One event as the server stores it. `t` is the phone clock (epoch ms); the server corrects drift. */
 internal data class CbxReportEvent(
@@ -444,12 +474,59 @@ internal fun restoreCbxReportQueue(stored: List<CbxReportEvent>, nowMillis: Long
     }
 
 /** Adds an event, keeping the newest entries: severe events are kept over info when full. */
-internal fun appendCbxReportQueue(queue: List<CbxReportEvent>, event: CbxReportEvent): List<CbxReportEvent> {
+internal fun appendCbxReportQueue(
+    queue: List<CbxReportEvent>,
+    event: CbxReportEvent,
+    maxEntries: Int = CbxReportQueueMaxEntries
+): List<CbxReportEvent> {
     if (queue.any { it.id == event.id }) return queue
-    val next = queue + event
-    if (next.size <= CbxReportQueueMaxEntries) return next
-    val dropIndex = next.indexOfFirst { it.level == LevelInfo }.takeIf { it >= 0 } ?: 0
-    return next.filterIndexed { i, _ -> i != dropIndex }
+    return trimCbxReportQueue(queue + event, maxEntries)
+}
+
+/** Cuts the queue to [maxEntries]: oldest info events go first, then the oldest of the rest. */
+internal fun trimCbxReportQueue(queue: List<CbxReportEvent>, maxEntries: Int): List<CbxReportEvent> {
+    val extra = queue.size - maxEntries.coerceAtLeast(1)
+    if (extra <= 0) return queue
+    val drop = HashSet<Int>()
+    for (i in queue.indices) {
+        if (drop.size == extra) break
+        if (queue[i].level == LevelInfo) drop += i
+    }
+    for (i in queue.indices) {
+        if (drop.size == extra) break
+        drop += i
+    }
+    return queue.filterIndexed { i, _ -> i !in drop }
+}
+
+/** Answer of the discovery GET. */
+internal sealed interface CbxReportProbe {
+    data class Found(val discovery: CbxReportDiscovery) : CbxReportProbe
+    /** No report API here (older CBX, another exam system): stop for this server. */
+    data object Absent : CbxReportProbe
+    /** Same host under another scheme/port (http -> https): use that origin. */
+    data class Moved(val origin: String) : CbxReportProbe
+    /** Server error or gateway page: try again later with a growing pause. */
+    data object Temporary : CbxReportProbe
+}
+
+internal fun classifyCbxReportProbe(httpStatus: Int, body: String?, location: String?, target: String): CbxReportProbe {
+    if (httpStatus == 200) {
+        return parseCbxReportDiscovery(httpStatus, body)?.let { CbxReportProbe.Found(it) } ?: CbxReportProbe.Absent
+    }
+    if (httpStatus == 404 || httpStatus == 405 || httpStatus == 410) return CbxReportProbe.Absent
+    if (httpStatus in 300..399) {
+        val moved = runCatching { java.net.URI(location.orEmpty()) }.getOrNull()
+        val from = runCatching { java.net.URI(target) }.getOrNull()
+        // Only a move of the API itself (scheme/port change); a redirect to a login page = not CBX.
+        if (moved?.host == null || from?.host == null || !moved.host.equals(from.host, ignoreCase = true) ||
+            moved.path?.trimEnd('/') != CbxReportPath
+        ) return CbxReportProbe.Absent
+        val port = if (moved.port > 0) ":${moved.port}" else ""
+        val origin = "${moved.scheme.lowercase(Locale.ROOT)}://${moved.host.lowercase(Locale.ROOT)}$port"
+        return if (origin == target) CbxReportProbe.Absent else CbxReportProbe.Moved(origin)
+    }
+    return CbxReportProbe.Temporary
 }
 
 /** Admin screen line from the stored status JSON: "OK 3 · queue 0 · 08:15:02". */
