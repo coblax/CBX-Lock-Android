@@ -123,8 +123,8 @@ android {
         applicationId = "com.coblax.examlock"
         minSdk = 24
         targetSdk = 36
-        versionCode = 391
-        versionName = "3.3.19"
+        versionCode = 392
+        versionName = "3.3.20"
         // Phones are ARM. x86_64 (emulators only) is added to every build type except release
         // in finalizeDsl below, which saves ~0.9 MB in the APK students install.
         ndk {
