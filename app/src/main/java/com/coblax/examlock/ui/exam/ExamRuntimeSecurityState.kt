@@ -47,6 +47,8 @@ internal class ExamRuntimeSecurityUiState(
     /** Violations up to this count were handled in preparation; only newer ones block. */
     val overlayViolationAcknowledgedCount: MutableIntState,
     val showOverlayViolationDialog: MutableState<Boolean>,
+    /** elapsedRealtime of the last fully covered tap that was blocked. */
+    val lastObscuredTouchBlockedElapsedMs: MutableState<Long?>,
     val overlayShieldRequested: MutableState<Boolean>,
     val overlayShieldLastApplySucceeded: MutableState<Boolean?>,
     val overlayShieldLastAppliedAt: MutableState<String?>,
@@ -118,6 +120,7 @@ internal fun rememberExamRuntimeSecurityUiState(
     val overlayViolationCount = rememberSaveable { mutableIntStateOf(0) }
     val overlayViolationAcknowledgedCount = rememberSaveable { mutableIntStateOf(0) }
     val showOverlayViolationDialog = rememberSaveable { mutableStateOf(false) }
+    val lastObscuredTouchBlockedElapsedMs = remember { mutableStateOf<Long?>(null) }
     val overlayShieldRequested = rememberSaveable { mutableStateOf(false) }
     val overlayShieldLastApplySucceeded = rememberSaveable { mutableStateOf<Boolean?>(null) }
     val overlayShieldLastAppliedAt = rememberSaveable { mutableStateOf<String?>(null) }
@@ -265,6 +268,7 @@ internal fun rememberExamRuntimeSecurityUiState(
         overlayViolationCount = overlayViolationCount,
         overlayViolationAcknowledgedCount = overlayViolationAcknowledgedCount,
         showOverlayViolationDialog = showOverlayViolationDialog,
+        lastObscuredTouchBlockedElapsedMs = lastObscuredTouchBlockedElapsedMs,
         overlayShieldRequested = overlayShieldRequested,
         overlayShieldLastApplySucceeded = overlayShieldLastApplySucceeded,
         overlayShieldLastAppliedAt = overlayShieldLastAppliedAt,

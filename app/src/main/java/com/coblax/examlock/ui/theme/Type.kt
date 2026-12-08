@@ -9,11 +9,11 @@ import androidx.compose.ui.unit.sp
 /**
  * Premium typography scale for CBX Lock.
  *
- * Uses [FontFamily.SansSerif] (Roboto on Android) with carefully tuned
+ * Uses the bundled Roboto ([BundledAppFontFamily]) with carefully tuned
  * metrics for a polished, modern feel.  Letter-spacing is tightened on
  * headlines for density and slightly opened on labels for legibility.
  */
-private val AppFontFamily = FontFamily.SansSerif
+private val AppFontFamily: FontFamily = BundledAppFontFamily
 
 val Typography = Typography(
     headlineLarge = TextStyle(

@@ -1,7 +1,6 @@
 package com.coblax.examlock.ui.exam
 
 import androidx.compose.runtime.Composable
-import com.coblax.examlock.model.DiagnosticSection
 import com.coblax.examlock.ui.dialog.DisplayMirrorRuntimeViolationDialog
 import com.coblax.examlock.ui.dialog.MultiWindowRuntimeViolationDialog
 import com.coblax.examlock.ui.dialog.ScreenRecorderRuntimeViolationDialog
@@ -11,16 +10,14 @@ internal fun RuntimeStaticSecurityDialogsHost(
     securityUiState: ExamRuntimeSecurityUiState,
     onOpenAppSettings: () -> Unit,
     onOpenCastSettings: () -> Unit,
-    onRefreshStatus: () -> Unit,
-    onSendReport: (DiagnosticSection) -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     if (securityUiState.showScreenRecorderViolationDialog.value) {
         ScreenRecorderRuntimeViolationDialog(
             packages = securityUiState.screenRecorderPackages.value,
             violationCount = securityUiState.screenRecorderViolationCount.intValue,
             onOpenAppSettings = onOpenAppSettings,
-            onRefreshStatus = onRefreshStatus,
-            onSendReport = { onSendReport(DiagnosticSection.ScreenRecorder) }
+            onRefreshStatus = onRefreshStatus
         )
     }
 
@@ -30,8 +27,7 @@ internal fun RuntimeStaticSecurityDialogsHost(
             externalDisplayInfoList = securityUiState.externalDisplayInfoList.value,
             violationCount = securityUiState.displayMirrorViolationCount.intValue,
             onOpenCastSettings = onOpenCastSettings,
-            onRefreshStatus = onRefreshStatus,
-            onSendReport = { onSendReport(DiagnosticSection.DisplayMirror) }
+            onRefreshStatus = onRefreshStatus
         )
     }
 
@@ -41,8 +37,7 @@ internal fun RuntimeStaticSecurityDialogsHost(
             runtimeDetected = securityUiState.multiWindowDetected.value ||
                 securityUiState.multiWindowModeInfo.value.inAnySplitMode,
             violationCount = securityUiState.multiWindowViolationCount.intValue,
-            onRefreshStatus = onRefreshStatus,
-            onSendReport = { onSendReport(DiagnosticSection.MultiWindow) }
+            onRefreshStatus = onRefreshStatus
         )
     }
 }

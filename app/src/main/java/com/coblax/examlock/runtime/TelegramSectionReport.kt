@@ -69,10 +69,6 @@ private data class TelegramSectionReportDelivery(
 internal suspend fun sendTelegramSectionReport(
     context: Context,
     section: DiagnosticSection,
-    examName: String,
-    examUserAgent: String,
-    examUserAgentSource: String,
-    participantContext: ExamParticipantContext?,
     examSessionStarted: Boolean,
     examRuntimeGuardsArmed: Boolean,
     adminOverridesSummary: String,
@@ -157,8 +153,10 @@ internal suspend fun sendTelegramSectionReport(
     multiWindowViolationCount: Int = 0,
     multiWindowDialogActive: Boolean = false,
     dpcRuntimeStatus: DpcRuntimeStatus = defaultDpcRuntimeStatus(),
-    compactReport: Boolean = false
-): Result<Unit> {
+    compactReport: Boolean = false,
+    /** The stall card's summary (no exam host), when help is asked for a stalled page. */
+    examPageStallLines: List<String> = emptyList()
+): Result<TelegramHelpDelivery> {
     val authorizationRevision = TelegramDiagnosticsConsentStore.currentRevision
     val deliveryResult = withContext(LowRamDispatchers.detectorIo) {
         runCatching {
@@ -245,12 +243,13 @@ internal suspend fun sendTelegramSectionReport(
         val message = buildString {
             appendLine("DIAGNOSTIK CBX LOCK - $sectionLabel")
             appendLine("Waktu: $timestamp")
-            appendLine("Ujian: ${examName.ifBlank { "-" }}")
             appendLine("Sesi ujian dimulai: ${if (examSessionStarted) "Ya" else "Belum"}")
             appendLine("Runtime guards armed: ${if (examRuntimeGuardsArmed) "Ya" else "Tidak"}")
             appendLine("App version: $versionName")
             appendLine("Perangkat: ${deviceLabel.ifBlank { "-" }}")
             appendLine("OS: $osLabel")
+            val webViewVersion = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)?.versionName
+            appendLine("WebView: ${webViewVersion ?: "-"}")
             appendLine("DPC mode: ${dpcRuntimeStatus.enrollmentLabel()}")
             appendLine("DPC protection tier: ${dpcRuntimeStatus.protectionTier.diagnosticLabel()}")
             appendLine("Admin overrides: $adminOverridesSummary")
@@ -267,15 +266,17 @@ internal suspend fun sendTelegramSectionReport(
                     "tampered=${telegramYesNo(apkIntegrityBypassTampered)} " +
                     "issues=${integrityIssues.ifBlank { "-" }}"
             )
-            participantContext?.appendTelegramLines(this)
             appendLine()
+            if (examPageStallLines.isNotEmpty()) {
+                appendLine("[HALAMAN UJIAN MACET]")
+                examPageStallLines.forEach { appendLine(it) }
+                appendLine()
+            }
 
             appendTelegramSectionDetails(
                 details = TelegramSectionDetailsContext(
                     context = context,
                     section = section,
-                    examUserAgent = examUserAgent,
-                    examUserAgentSource = examUserAgentSource,
                     keyboardPackage = keyboardPackage,
                     keyboardAllowed = keyboardAllowed,
                     usingBuiltInExamKeyboard = usingBuiltInExamKeyboard,
@@ -395,14 +396,17 @@ internal suspend fun sendTelegramSectionReport(
             withContext(Dispatchers.IO) {
                 runCatching {
                     val queue = TelegramMessageQueueHolder.getOrInitialize(context)
-                    delivery.chunks.forEach { chunk ->
-                        queue.send(
+                    var status = TelegramHelpDelivery.Sent
+                    for (chunk in delivery.chunks) {
+                        val chunkStatus = queue.send(
                             token = delivery.token,
                             chatId = delivery.chatId,
                             message = chunk,
                             authorizationRevision = authorizationRevision
-                        )
+                        ).getOrThrow()
+                        if (chunkStatus == TelegramHelpDelivery.Queued) status = chunkStatus
                     }
+                    status
                 }
             }
         },

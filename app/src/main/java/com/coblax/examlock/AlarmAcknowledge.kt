@@ -85,7 +85,8 @@ internal data class AlarmAcknowledgePayload(
     val fakeLocationMockDetected: Boolean? = null,
     val fakeLocationDeveloperOptionsEnabled: Boolean? = null,
     val fakeLocationSuspiciousPackages: String? = null,
-    val fakeLocationSignals: String? = null
+    val fakeLocationSignals: String? = null,
+    val appSwitchPinningAtDetection: String? = null
 )
 
 internal fun buildAlarmSessionIdentity(

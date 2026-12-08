@@ -169,6 +169,7 @@ internal fun diagnosticSectionEventCodes(section: DiagnosticSection): Set<String
         )
         DiagnosticSection.AppSwitch -> setOf(
             "APP_SWITCH_DETECTED",
+            com.coblax.examlock.AppSwitchVisibilityInterruptedCode,
             "APP_SWITCH_RESUME_AFTER_LEAVE",
             "APP_SWITCH_MONITOR_SUPPRESSED",
             "APP_SWITCH_FALLBACK_ARMED",

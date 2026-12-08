@@ -324,6 +324,20 @@ internal fun buildPreparationOverview(
     )
 }
 
+/**
+ * Floating-app protection was asked for but Android refused to apply it, and the pre-exam
+ * health check blocks on it. The issue and its "install the official app" button share this.
+ */
+internal fun overlayShieldFailedBlocking(state: PreparationScreenState): Boolean {
+    val shield = state.runtimeSecurity.overlayRiskResult.shieldStatus
+    val overlayHealthBlocking = state.preExamHealthCheckSnapshot.items.any {
+        it.category == PreExamHealthCategory.FloatingAppOverlay &&
+            it.verdict == PreExamHealthVerdict.Blocking
+    }
+    return overlayHealthBlocking && shield.supported && shield.requested &&
+        shield.lastApplySucceeded == false
+}
+
 private fun buildPreparationIssues(
     state: PreparationScreenState,
     readiness: PreparationChecklistReadiness,
@@ -560,8 +574,7 @@ private fun buildPreparationIssues(
         val overlayBypassed = bypass.bypassOverlay || runtime.overlayRiskResult.bypassed
         when {
             // Start Exam refuses on these too; say so here instead of after the tap.
-            overlayHealthBlocking && shield.supported && shield.requested &&
-                shield.lastApplySucceeded == false -> blocking(
+            overlayShieldFailedBlocking(state) -> blocking(
                 PreparationCategory.RuntimeInteraction,
                 "overlay_shield_failed",
                 t("Floating-app protection failed to start", "Perlindungan aplikasi melayang gagal aktif"),
@@ -600,20 +613,20 @@ private fun buildPreparationIssues(
 
     // ── Device integrity ─────────────────────────────────────────
     if (!readiness.adbReady) {
-        // Start Exam refuses on Developer options alone, so turning off only USB
-        // debugging is not enough; switching Developer options off clears every case.
+        // Only USB or wireless debugging blocks; Developer options alone are allowed.
+        // Switching Developer options off is still the one fix that clears both.
         val adb = device.adbInspection
         blocking(
             PreparationCategory.DeviceIntegrity,
             "adb_enabled",
-            when {
-                adb.adbEnabled -> t("USB debugging is on", "USB debugging masih aktif")
-                adb.wirelessAdbEnabled -> t("Wireless debugging is on", "Wireless debugging masih aktif")
-                else -> t("Developer options are on", "Opsi pengembang masih aktif")
+            if (adb.adbEnabled) {
+                t("USB debugging is on", "USB debugging masih aktif")
+            } else {
+                t("Wireless debugging is on", "Wireless debugging masih aktif")
             },
             t(
-                "Turn off the \"Developer options\" switch at the top of Developer options.",
-                "Matikan tombol \"Opsi pengembang\" di bagian atas halaman Opsi pengembang."
+                "In Developer options, turn off USB debugging and Wireless debugging. Developer options themselves may stay on; turning off the switch at the top also works.",
+                "Di Opsi pengembang, matikan USB debugging dan Wireless debugging. Opsi pengembang sendiri boleh tetap aktif; mematikan tombol di bagian atas juga bisa."
             )
         )
     } else if (!bypass.bypassAdb && device.adbInspection.insecureSystemProperty) {
@@ -792,30 +805,8 @@ private fun buildPreparationIssues(
                 t("Location not available yet", "Lokasi belum tersedia"),
                 waitForFixMessage
             )
-            // Only blocks while Developer options are on (see fakeLocationReady), so turning
-            // mock location off alone does not clear it; say what actually does.
-            LocationSpoofSecurityVerdict.PackageWarning -> {
-                val packages = state.location.fakeLocationRuntimeStatus.securityStatus
-                    .suspiciousFakeLocationPackages
-                    .take(2)
-                    .joinToString(", ")
-                blocking(
-                    PreparationCategory.Location,
-                    "fake_location_app",
-                    t("Fake location app found", "Aplikasi lokasi palsu terpasang"),
-                    if (packages.isBlank()) {
-                        t(
-                            "Uninstall the fake GPS app, or turn off Developer options.",
-                            "Hapus aplikasi GPS palsu, atau matikan Opsi pengembang."
-                        )
-                    } else {
-                        t(
-                            "Uninstall $packages, or turn off Developer options.",
-                            "Hapus $packages, atau matikan Opsi pengembang."
-                        )
-                    }
-                )
-            }
+            // An installed fake GPS app is a warning below, never a block.
+            LocationSpoofSecurityVerdict.PackageWarning -> Unit
             LocationSpoofSecurityVerdict.SpoofDetected,
             LocationSpoofSecurityVerdict.Bypassed,
             LocationSpoofSecurityVerdict.Disabled,
@@ -829,6 +820,34 @@ private fun buildPreparationIssues(
                 )
             )
         }
+    } else if (
+        !bypass.bypassFakeLocation &&
+        state.location.fakeLocationRuntimeStatus.securityStatus.monitoringEnabled &&
+        state.location.fakeLocationRuntimeStatus.securityStatus.finalVerdict ==
+        LocationSpoofSecurityVerdict.PackageWarning
+    ) {
+        // Owner decision: an installed fake GPS app (often on a family phone used for ride
+        // hailing) is not evidence. Only Android's own mock flag on the position blocks.
+        val packages = state.location.fakeLocationRuntimeStatus.securityStatus
+            .suspiciousFakeLocationPackages
+            .take(2)
+            .joinToString(", ")
+        warning(
+            PreparationCategory.Location,
+            "fake_location_app",
+            t("Fake location app installed", "Aplikasi lokasi palsu terpasang"),
+            if (packages.isBlank()) {
+                t(
+                    "The exam can start. Do not turn the app on: a faked position is detected.",
+                    "Ujian tetap bisa dimulai. Jangan nyalakan aplikasinya: posisi palsu akan terdeteksi."
+                )
+            } else {
+                t(
+                    "$packages is installed. The exam can start. Do not turn it on: a faked position is detected.",
+                    "$packages terpasang. Ujian tetap bisa dimulai. Jangan dinyalakan: posisi palsu akan terdeteksi."
+                )
+            }
+        )
     }
 
     // ── Device lock ──────────────────────────────────────────────
@@ -871,17 +890,17 @@ private fun buildPreparationIssues(
 
     // ── Runtime security ─────────────────────────────────────────
     if (!readiness.screenRecorderReady) {
-        // Detection is about installed apps, so closing the recorder does not clear it.
+        // Owner decision: an installed recorder is only a warning. The exam window is
+        // FLAG_SECURE (recordings come out black) and Android 15+ reports a real recording.
         val recorders = runtime.screenRecorderPackages.take(3).joinToString(", ")
-        blocking(
+        warning(
             PreparationCategory.RuntimeSecurity,
             "screen_recorder",
             t("Screen recorder app installed", "Aplikasi perekam layar terpasang"),
-            if (recorders.isBlank()) {
-                t("Uninstall or disable the screen recorder app.", "Hapus atau nonaktifkan aplikasi perekam layar.")
-            } else {
-                t("Uninstall or disable: $recorders.", "Hapus atau nonaktifkan: $recorders.")
-            }
+            t(
+                "Found: $recorders. The exam can start, but do not record the screen during the exam.",
+                "Ditemukan: $recorders. Ujian tetap bisa dimulai, tetapi jangan merekam layar selama ujian."
+            )
         )
     }
     if (!readiness.displayMirrorReady) {

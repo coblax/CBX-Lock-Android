@@ -183,6 +183,7 @@ std::vector<uint8_t> DecryptWithJavaCipher(JNIEnv* env, const std::vector<uint8_
     jmethodID doFinal = env->GetMethodID(cipherClass, "doFinal", "([B)[B");
     jbyteArray encryptedBytes = VectorToJByteArray(env, encrypted);
     jbyteArray plaintextBytes = static_cast<jbyteArray>(env->CallObjectMethod(cipher, doFinal, encryptedBytes));
+    if (env->ExceptionCheck() || plaintextBytes == nullptr) return {};
     std::vector<uint8_t> plaintext = JByteArrayToVector(env, plaintextBytes);
 
     env->DeleteLocalRef(ivBytes);

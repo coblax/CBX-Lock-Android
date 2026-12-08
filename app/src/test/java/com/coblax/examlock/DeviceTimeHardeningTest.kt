@@ -181,11 +181,12 @@ class DeviceTimeHardeningTest {
         assertEquals(0L, status.acceptedClockCorrectionMillis)
     }
 
+    /** Owner decision: a clock network time confirms passes even with automatic time off. */
     @Test
-    fun manualTimeNeverAcceptsAJumpEvenIfItMatchesNetworkTime() {
+    fun manualTimeConfirmedByNetworkTimePassesAndAcceptsTheJump() {
         val status = evaluateDeviceTimeSecurityStatus(
             autoTimeEnabled = false,
-            autoTimeZoneEnabled = true,
+            autoTimeZoneEnabled = false,
             baseline = baseline,
             bypassState = DeviceTimeBypassState.Inactive,
             timezoneSummary = "Asia/Jakarta",
@@ -194,8 +195,41 @@ class DeviceTimeHardeningTest {
             trustedNetworkNowMillis = 1_660_000L
         )
 
+        assertEquals(DeviceTimeSecurityVerdict.Safe, status.finalVerdict)
+        assertFalse(status.blocking)
+        assertEquals(600_000L, status.acceptedClockCorrectionMillis)
+    }
+
+    @Test
+    fun manualTimeThatDisagreesWithNetworkTimeStillBlocks() {
+        val status = evaluateDeviceTimeSecurityStatus(
+            autoTimeEnabled = false,
+            autoTimeZoneEnabled = true,
+            baseline = baseline,
+            bypassState = DeviceTimeBypassState.Inactive,
+            timezoneSummary = "Asia/Jakarta",
+            nowWallClockMillis = 1_060_000L,
+            nowElapsedRealtimeMillis = 560_000L,
+            trustedNetworkNowMillis = 1_060_000L + DeviceTimeDriftThresholdMillis + 1L
+        )
+
         assertEquals(DeviceTimeSecurityVerdict.AutoTimeDisabled, status.finalVerdict)
-        assertFalse(status.clockChangeMayBeAFix)
-        assertEquals(0L, status.acceptedClockCorrectionMillis)
+        assertTrue(status.blocking)
+    }
+
+    @Test
+    fun manualTimeWithoutNetworkTimeBlocksButAsksToConfirm() {
+        val status = evaluateDeviceTimeSecurityStatus(
+            autoTimeEnabled = false,
+            autoTimeZoneEnabled = true,
+            baseline = baseline,
+            bypassState = DeviceTimeBypassState.Inactive,
+            timezoneSummary = "Asia/Jakarta",
+            nowWallClockMillis = 1_060_000L,
+            nowElapsedRealtimeMillis = 560_000L
+        )
+
+        assertEquals(DeviceTimeSecurityVerdict.AutoTimeDisabled, status.finalVerdict)
+        assertTrue(status.clockChangeMayBeAFix)
     }
 }

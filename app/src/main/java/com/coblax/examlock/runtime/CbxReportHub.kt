@@ -109,7 +109,7 @@ internal object CbxReportHub {
                 stopLoop()
                 return
             }
-            val newOrigin = originOf(examUrl) ?: return
+            val newOrigin = originOf(examUrl)?.takeIf { it.startsWith("https://") } ?: run { stopLoop(); return }
             synchronized(lock) {
                 appContext = context
                 webViewRef = WeakReference(webView)

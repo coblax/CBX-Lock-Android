@@ -51,8 +51,6 @@ import java.util.Locale
 internal data class TelegramSectionDetailsContext(
     val context: Context,
     val section: DiagnosticSection,
-    val examUserAgent: String,
-    val examUserAgentSource: String,
     val keyboardPackage: String,
     val keyboardAllowed: Boolean,
     val usingBuiltInExamKeyboard: Boolean,
@@ -299,7 +297,6 @@ private fun StringBuilder.appendNetworkDetails(
 ) {
     appendLine("[NETWORK / CONNECTIVITY]")
     appendLine("Network label: ${networkStatus.label.ifBlank { "-" }}")
-    appendLine("Network detail: ${networkStatus.detail.ifBlank { "-" }}")
     appendLine("Connected: ${yesNo(networkStatus.isConnected)}")
     appendLine("Cellular provider: ${networkStatus.cellularProvider?.ifBlank { "-" } ?: "-"}")
     readinessStatus?.let { status ->
@@ -966,8 +963,6 @@ internal fun StringBuilder.appendTelegramSectionDetails(details: TelegramSection
                     val webViewStatus =
                         webViewCompatibilityStatus ?: readWebViewCompatibilityStatus(context)
                     appendLine("[SECURITY HEALTH]")
-                    appendLine("Exam user-agent: ${examUserAgent.ifBlank { "-" }}")
-                    appendLine("Exam user-agent source: ${examUserAgentSource.ifBlank { "-" }}")
                     appendLine("WebView provider verdict: ${webViewStatus.verdict.name}")
                     appendLine("WebView provider severity: ${webViewStatus.severity.name}")
                     appendLine("WebView provider: ${webViewStatus.providerLabel}")

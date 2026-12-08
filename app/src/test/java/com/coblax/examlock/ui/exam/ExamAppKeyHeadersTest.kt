@@ -25,7 +25,9 @@ class ExamAppKeyHeadersTest {
 
         assertEquals(mapOf("X-CBX-App-Key" to "223611"), headers.headers)
         assertTrue(headers.appliesTo("https://cbt.sekolah.sch.id/ujian/1"))
-        assertTrue(headers.appliesTo("http://cbt.sekolah.sch.id/"))
+        assertFalse(headers.appliesTo("http://cbt.sekolah.sch.id/"))
+        assertTrue(headers.appliesTo("https://cbt.sekolah.sch.id:443/"))
+        assertFalse(headers.appliesTo("https://cbt.sekolah.sch.id:8443/"))
         assertFalse(headers.appliesTo("https://docs.google.com/forms/x"))
         assertFalse(headers.appliesTo("https://evil.example/?h=cbt.sekolah.sch.id"))
         assertFalse(headers.appliesTo("javascript:alert(1)"))
@@ -35,11 +37,10 @@ class ExamAppKeyHeadersTest {
 
     @Test
     fun localServerWithPortKeepsItsOrigin() {
-        val headers = buildExamHostHeaders("http://192.168.1.10:8080", "k")!!
-
-        assertTrue(headers.appliesTo("http://192.168.1.10:8080/soal"))
-        assertTrue("http://192.168.1.10:8080" in headers.originRules())
-        assertTrue("https://192.168.1.10" in headers.originRules())
+        assertNull(buildExamHostHeaders("http://192.168.1.10:8080", "k"))
+        val headers = buildExamHostHeaders("https://192.168.1.10:8080", "k")!!
+        assertTrue(headers.appliesTo("https://192.168.1.10:8080/soal"))
+        assertEquals(setOf("https://192.168.1.10:8080"), headers.originRules())
     }
 
     @Test

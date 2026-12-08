@@ -179,6 +179,20 @@ class ExamRuntimeDeviceQuirksTest {
     }
 
     @Test
+    fun onlyARepeatedCoveredTapRaisesTheAlarm() {
+        // A single notification passing over the page blocks one tap but is not an alarm.
+        assertFalse(isRepeatedExamObscuredTouch(nowElapsedMs = 50_000L, previousElapsedMs = null))
+        assertTrue(isRepeatedExamObscuredTouch(nowElapsedMs = 50_000L, previousElapsedMs = 45_000L))
+        assertTrue(
+            isRepeatedExamObscuredTouch(
+                nowElapsedMs = 50_000L,
+                previousElapsedMs = 50_000L - ExamObscuredTouchRepeatWindowMillis
+            )
+        )
+        assertFalse(isRepeatedExamObscuredTouch(nowElapsedMs = 90_000L, previousElapsedMs = 45_000L))
+    }
+
+    @Test
     fun trustedChromeSuppressionExpires() {
         val profile = resolveExamRuntimeDeviceQuirkProfile(
             manufacturer = "samsung",

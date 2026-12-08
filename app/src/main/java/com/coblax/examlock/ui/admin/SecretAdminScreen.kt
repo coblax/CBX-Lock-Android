@@ -339,11 +339,6 @@ internal fun SecretAdminScreen(
             brand = deviceCompatibilityProfile.brand
         )
     }
-    val effectiveExamUserAgent = remember(settings.examUserAgent) {
-        debugMeasureSecretAdminWork("effectiveExamUserAgent") {
-            settings.effectiveExamUserAgent()
-        }
-    }
     val deviceTimeBaseline = remember(
         deviceTimeBaselineWallClockMillis,
         deviceTimeBaselineElapsedRealtimeMillis
@@ -647,9 +642,6 @@ internal fun SecretAdminScreen(
                     )
                 )
             val latestCheckedAt = healthLastCheckedAt ?: diagnosticTimestamp()
-            val resolvedExamName = examName.trim()
-                .ifBlank { settings.fastExamLabel.trim() }
-                .ifBlank { "-" }
             val section = DiagnosticSection.SecurityHealth
             val sectionLabel = diagnosticSectionLabel(section, uiLanguage)
 
@@ -668,10 +660,6 @@ internal fun SecretAdminScreen(
                 sendTelegramSectionReport(
                 context = context,
                 section = section,
-                examName = resolvedExamName,
-                examUserAgent = effectiveExamUserAgent,
-                examUserAgentSource = if (settings.usesDefaultExamUserAgent()) "default" else "custom",
-                participantContext = null,
                 examSessionStarted = false,
                 examRuntimeGuardsArmed = false,
                 adminOverridesSummary = settings.overrideSummary(),
@@ -823,10 +811,15 @@ internal fun SecretAdminScreen(
                 webViewCompatibilityStatus = adminWebViewCompatibilityStatus,
                 dpcRuntimeStatus = ExamDeviceOwnerController.readStatus(context)
             )
-            }.onSuccess {
-                securityHealthFeedbackTitle =
-                    localized(uiLanguage, "Diagnostics sent", "Diagnostik terkirim")
-                securityHealthFeedbackMessage = localized(
+            }.onSuccess { status ->
+                val queued = status == com.coblax.examlock.runtime.TelegramHelpDelivery.Queued
+                securityHealthFeedbackTitle = if (queued) localized(uiLanguage, "Report queued", "Laporan diantrekan")
+                    else localized(uiLanguage, "Diagnostics sent", "Diagnostik terkirim")
+                securityHealthFeedbackMessage = if (queued) localized(
+                    uiLanguage,
+                    "CBX will retry sending the report when the connection returns.",
+                    "CBX akan mencoba mengirim laporan saat koneksi kembali."
+                ) else localized(
                     uiLanguage,
                     "$sectionLabel diagnostics have been sent to Telegram.",
                     "Diagnostik $sectionLabel sudah dikirim ke Telegram."
@@ -1054,32 +1047,14 @@ internal fun SecretAdminScreen(
     }
 
     if (pendingSecurityHealthReport) {
-        val sectionLabel = diagnosticSectionLabel(DiagnosticSection.SecurityHealth, uiLanguage)
-        AppAlertDialog(
-            tone = UiStatusTone.Info,
-            icon = Icons.AutoMirrored.Rounded.Send,
-            title = tr("Send diagnostics?", "Kirim diagnostik?"),
-            message = localized(
-                uiLanguage,
-                "Send $sectionLabel diagnostics (device model & OS, exam security status, relevant security package indicators, one-way clipboard hash without clipboard text, and exam-area distance without GPS coordinates or Wi-Fi SSID/BSSID) to the school's proctor channel via Telegram?",
-                "Kirim diagnostik $sectionLabel (tipe perangkat & OS, status keamanan ujian, indikator paket keamanan terkait, hash satu arah clipboard tanpa isi teks clipboard, serta jarak area ujian tanpa koordinat GPS maupun Wi-Fi SSID/BSSID) ke kanal pengawas sekolah melalui Telegram?"
-            ),
-            primaryAction = AppAlertAction(
-                label = tr("Agree & send", "Setuju & kirim"),
-                onClick = {
-                    pendingSecurityHealthReport = false
-                    com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.grantManualConsent(context)
-                    com.coblax.examlock.runtime.TelegramMessageQueueHolder.initialize(context)
-                    coroutineScope.launch { sendSecurityHealthReport() }
-                }
-            ),
-            secondaryActions = listOf(
-                AppAlertAction(
-                    label = tr("Cancel", "Batal"),
-                    onClick = { pendingSecurityHealthReport = false }
-                )
-            ),
-            dismissible = false
+        com.coblax.examlock.ui.dialog.TelegramHelpConfirmationDialog(
+            sectionLabel = diagnosticSectionLabel(DiagnosticSection.SecurityHealth, uiLanguage),
+            onSend = {
+                pendingSecurityHealthReport = false
+                com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.grantManualConsent(context)
+                coroutineScope.launch { sendSecurityHealthReport() }
+            },
+            onCancel = { pendingSecurityHealthReport = false }
         )
     }
 
@@ -1184,7 +1159,9 @@ private fun SecretAdminSetupTab(
         }
     }
 
+    DeviceAdminPasswordEditor()
     SecretAdminSection(title = tr("Custom QR", "Custom QR"), padded = false) {
+        TrustedIssuerControl()
         SecretAdminSwitchRow(
             title = tr("Save to Direct Link", "Simpan ke Direct Link"),
             description = tr(
@@ -1197,8 +1174,8 @@ private fun SecretAdminSetupTab(
         SecretAdminSwitchRow(
             title = tr("Relax security checks", "Longgarkan pengamanan"),
             description = tr(
-                "Show the relax-security-checks option on Custom QR on this phone. Leave it off on student phones: anyone can open Custom QR.",
-                "Tampilkan pilihan longgarkan pengamanan di Custom QR pada HP ini. Biarkan mati di HP siswa: Custom QR bisa dibuka siapa saja."
+                "Signing a QR with exceptions requires admin approval.",
+                "Penandatanganan QR dengan pengecualian memerlukan persetujuan admin."
             ),
             checked = draft.customQrSecurityBypassEnabled,
             onCheckedChange = { onDraftChange(draft.copy(customQrSecurityBypassEnabled = it)) }

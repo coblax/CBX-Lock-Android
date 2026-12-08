@@ -690,18 +690,12 @@ private suspend fun runExamRuntimeStartPrechecksBody(
         bypassAccessibility = bypassAccessibility,
         accessibilityServiceEnabled = securityUiState.accessibilityServiceEnabled.value,
         bypassAdb = bypassAdb,
-        developerOptionsEnabled = securityUiState.developerOptionsEnabled.value,
         bypassVirtualEnvironment = bypassVirtualEnvironment,
         virtualEnvironmentDetected = securityUiState.virtualEnvironmentDetected.value,
         adbEnabled = securityUiState.adbEnabled.value,
         wirelessAdbEnabled = securityUiState.wirelessAdbEnabled.value,
         bypassRoot = bypassRoot,
         rootSecurityStatus = securityUiState.rootSecurityStatus.value,
-        bypassScreenRecorder = bypassScreenRecorder,
-        screenRecorderPackages = SecurityDetectorCache.readScreenRecorderPackages(
-            context = context,
-            forceRefresh = true
-        ),
         bypassDisplayMirror = bypassDisplayMirror,
         externalDisplayDetected = getExternalDisplayCount(context) > 0,
         bypassMultiWindow = bypassMultiWindow,

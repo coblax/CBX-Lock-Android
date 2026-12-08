@@ -275,7 +275,7 @@ internal fun buildPreparationChecklistDetailText(
             "- ro.adb.secure = ${adbInspection.adbSecureProperty}\n" +
             "- Integrity hint = ${adbInspection.integrityHintSummary}\n" +
             "Impact:\n" +
-            "- Start blocked if Developer Mode, USB ADB, or Wireless ADB enabled\n" +
+            "- Start blocked if USB ADB or Wireless ADB enabled (Developer Mode alone is allowed)\n" +
             "- If enabled during exam -> warning + alarm"
         },
         indonesian = {
@@ -286,7 +286,7 @@ internal fun buildPreparationChecklistDetailText(
             "- ro.adb.secure = ${adbInspection.adbSecureProperty}\n" +
             "- Hint integritas = ${adbInspection.integrityHintSummary}\n" +
             "Dampak:\n" +
-            "- Mulai ujian diblokir jika Developer Mode, USB ADB, atau Wireless ADB aktif\n" +
+            "- Mulai ujian diblokir jika USB ADB atau Wireless ADB aktif (Developer Mode saja diizinkan)\n" +
             "- Jika aktif saat ujian -> peringatan + alarm"
         }
     ) else null

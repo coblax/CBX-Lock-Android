@@ -8,12 +8,12 @@ import com.coblax.examlock.persistence.TelegramDestinationStore
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 private const val MessageQueueTag = "TelegramMessageQueue"
+
+internal enum class TelegramHelpDelivery { Sent, Queued }
 
 internal class TelegramMessageQueue(
     context: Context,
@@ -36,7 +36,7 @@ internal class TelegramMessageQueue(
         chatId: String,
         message: String,
         authorizationRevision: Long = TelegramDiagnosticsConsentStore.currentRevision
-    ): Result<Unit> {
+    ): Result<TelegramHelpDelivery> {
         val canSend = {
             TelegramDiagnosticsConsentStore.currentRevision == authorizationRevision &&
                 TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(appContext) &&
@@ -58,17 +58,13 @@ internal class TelegramMessageQueue(
                 message = message,
                 enqueuedAt = System.currentTimeMillis()
             )
-            persistentQueue.enqueue(entry, canSend)
-            Log.i(MessageQueueTag, "Message queued for later delivery: ${entry.id}")
+            if (persistentQueue.enqueue(entry, canSend)) {
+                Log.i(MessageQueueTag, "Message queued for later delivery: ${entry.id}")
+                return Result.success(TelegramHelpDelivery.Queued)
+            }
         }
 
-        return result
-    }
-
-    fun sendAsync(token: String, chatId: String, message: String): Job {
-        return scope.launch {
-            send(token, chatId, message)
-        }
+        return result.map { TelegramHelpDelivery.Sent }
     }
 
     fun startNetworkListener() {

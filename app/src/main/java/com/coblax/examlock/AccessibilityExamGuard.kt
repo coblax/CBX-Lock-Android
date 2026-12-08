@@ -211,8 +211,7 @@ internal fun isAccessibilityExamGuardAllowedPackage(context: Context, packageNam
         "com.android.systemui",
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
-        "com.google.android.gms",
-        "com.google.android.googlequicksearchbox"
+        "com.google.android.gms"
     )
 }
 

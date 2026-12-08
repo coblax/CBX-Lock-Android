@@ -16,7 +16,13 @@ internal const val AdminAuthMaxBackoffMillis = 8_000L
 object AdminAuth {
     private val lock = Any()
 
-    fun verify(context: Context, input: String): Boolean {
+    fun setDevicePassword(context: Context, current: String, replacement: String): Boolean = synchronized(lock) {
+        if (!AdminAuthSession.hasActiveToken() || !replacement.matches(Regex("[0-9]{8,32}")) ||
+            current.trim() == replacement || !verify(context, current, issueSession = false)) return false
+        DeviceAdminCredential.save(context, replacement)
+    }
+
+    fun verify(context: Context, input: String, issueSession: Boolean = true): Boolean {
         val trimmed = input.trim()
         if (trimmed.isBlank()) {
             return false
@@ -41,14 +47,15 @@ object AdminAuth {
             if (wallClockBlockMs > 0L || elapsedBlockMs > 0L) {
                 return false
             }
-            val verified = AdminSecretBridge.verify(context, trimmed)
+            val verified = DeviceAdminCredential.verifyIfConfigured(context, trimmed)
+                ?: AdminSecretBridge.verify(context, trimmed)
             return if (verified) {
                 prefs.edit {
                     putInt(KeyFailedAttempts, 0)
                     putLong(KeyBlockedUntilWallClock, 0L)
                     putLong(KeyBlockedUntilElapsed, 0L)
                 }
-                AdminAuthSession.issue()
+                if (issueSession) AdminAuthSession.issue()
                 true
             } else {
                 val nextFailedAttempts = failedAttempts + 1

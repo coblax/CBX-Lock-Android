@@ -160,6 +160,7 @@ internal fun AdminInputField(
             .heightIn(min = 56.dp),
         textStyle = androidx.compose.ui.text.TextStyle(
             color = AppColors.current.textPrimary,
+            fontFamily = com.coblax.examlock.ui.theme.BundledAppFontFamily,
             fontSize = 16.sp
         ),
         placeholder = {

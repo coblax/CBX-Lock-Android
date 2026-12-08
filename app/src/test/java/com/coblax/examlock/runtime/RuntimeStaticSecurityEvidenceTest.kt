@@ -27,8 +27,8 @@ class RuntimeStaticSecurityEvidenceTest {
             violationCount = 3
         )
 
-        assertTrue(detail.contains("Detection method: known_package lookup + keyword_scan package scan"))
-        assertTrue(detail.contains("Detected package count: 1"))
+        assertTrue(detail.contains("Detection method: WindowManager screen recording callback (Android 15+)"))
+        assertTrue(detail.contains("Installed recorder app count: 1"))
         assertTrue(detail.contains("Runtime violation count: 3"))
         assertTrue(detail.contains("AZ Screen Recorder"))
     }

@@ -9,7 +9,7 @@ internal object TelegramDiagnosticsConsentStore {
     private const val KeyConsentVersion = "consent_version"
     private const val KeyManualConsentVersion = "manual_consent_version"
     private const val KeyLocalAuditVersion = "local_audit_version"
-    internal const val CurrentConsentVersion = 2
+    internal const val CurrentConsentVersion = 3
     private val revision = AtomicLong()
     val currentRevision: Long get() = revision.get()
 
@@ -17,14 +17,10 @@ internal object TelegramDiagnosticsConsentStore {
         UserAgeSession.allowsExternalServices && BuildConfig.REMOTE_DIAGNOSTICS_ENABLED &&
             TelegramDestinationStore.get(context).read().credentials != null
 
-    fun isConsentGranted(context: Context): Boolean {
-        return isAuditConsentGranted(context) || hasConsent(context, KeyManualConsentVersion)
-    }
+    fun isConsentGranted(context: Context): Boolean = hasConsent(context, KeyManualConsentVersion)
 
-    fun isAuditConsentGranted(context: Context): Boolean = hasConsent(context, KeyConsentVersion)
-
-    fun hasAuditDecision(context: Context): Boolean =
-        isAuditConsentGranted(context) || hasConsent(context, KeyLocalAuditVersion)
+    fun permitsMessage(context: Context, requiresAuditConsent: Boolean): Boolean =
+        !requiresAuditConsent && isConsentGranted(context)
 
     private fun hasConsent(context: Context, key: String): Boolean {
         if (!UserAgeSession.allowsExternalServices) return false
@@ -35,24 +31,14 @@ internal object TelegramDiagnosticsConsentStore {
     internal fun isConsentGrantedFromVersion(storedVersion: Int): Boolean =
         storedVersion == CurrentConsentVersion
 
-    fun grantConsent(context: Context) {
-        saveConsent(context, KeyConsentVersion)
-    }
-
     fun grantManualConsent(context: Context) {
-        saveConsent(context, KeyManualConsentVersion)
-    }
-
-    fun continueWithLocalAudit(context: Context) {
-        saveConsent(context, KeyLocalAuditVersion)
-    }
-
-    private fun saveConsent(context: Context, key: String) {
         check(UserAgeSession.allowsExternalServices) { "Remote reporting is unavailable for this age group." }
         context.applicationContext
             .getSharedPreferences(PreferencesName, Context.MODE_PRIVATE)
             .edit()
-            .putInt(key, CurrentConsentVersion)
+            .remove(KeyConsentVersion)
+            .remove(KeyLocalAuditVersion)
+            .putInt(KeyManualConsentVersion, CurrentConsentVersion)
             .apply()
     }
 

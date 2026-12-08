@@ -127,8 +127,13 @@ internal class ExamRuntimeBypassContext(
     )
     val geofenceEnabled = geofenceConfigParseResult.enabled
 
-    // The exam QR can say where to get the build it requires; students never set this up.
-    val officialApkUrl = payload.appUpdateUrl.trim().ifBlank { adminSettings.officialApkUrl.trim() }
+    // QR update links require a trusted issuer at scan time. Validate again at use.
+    val officialApkUrl = com.coblax.examlock.validateExamUrl(
+        payload.appUpdateUrl.trim().ifBlank { adminSettings.officialApkUrl.trim() },
+        allowCleartext = false
+    ).normalizedUrl?.takeIf { url ->
+        runCatching { java.net.URI(url).let { it.host != null && it.rawUserInfo == null } }.getOrDefault(false)
+    }.orEmpty()
 }
 
 @Composable

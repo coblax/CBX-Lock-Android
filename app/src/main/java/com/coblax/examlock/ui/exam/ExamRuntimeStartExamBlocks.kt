@@ -473,15 +473,12 @@ internal fun resolveStartExamStaticSecurityBlockMessage(
     bypassAccessibility: Boolean,
     accessibilityServiceEnabled: Boolean,
     bypassAdb: Boolean,
-    developerOptionsEnabled: Boolean,
     bypassVirtualEnvironment: Boolean,
     virtualEnvironmentDetected: Boolean,
     adbEnabled: Boolean,
     wirelessAdbEnabled: Boolean,
     bypassRoot: Boolean,
     rootSecurityStatus: RootSecurityStatus,
-    bypassScreenRecorder: Boolean,
-    screenRecorderPackages: List<String>,
     bypassDisplayMirror: Boolean,
     externalDisplayDetected: Boolean,
     bypassMultiWindow: Boolean,
@@ -495,16 +492,6 @@ internal fun resolveStartExamStaticSecurityBlockMessage(
                 message = localized(uiLanguage,
                     "Disable the accessibility service before starting the exam.",
                     "Nonaktifkan accessibility service sebelum memulai ujian."
-                )
-            )
-
-        !bypassAdb && developerOptionsEnabled ->
-            StartExamBlockMessage(
-                code = "START_EXAM_BLOCKED_DEVELOPER_OPTIONS",
-                title = localized(uiLanguage, "Developer Mode Still Active", "Developer Mode Masih Aktif"),
-                message = localized(uiLanguage,
-                    "Disable Developer Mode before starting the exam.",
-                    "Nonaktifkan Developer Mode sebelum memulai ujian."
                 )
             )
 
@@ -549,16 +536,9 @@ internal fun resolveStartExamStaticSecurityBlockMessage(
                 message = buildRootIssueMessage(rootSecurityStatus.details)
             )
 
-        !bypassScreenRecorder && screenRecorderPackages.isNotEmpty() ->
-            StartExamBlockMessage(
-                code = "START_EXAM_BLOCKED_SCREEN_RECORDER",
-                details = "packages=${screenRecorderPackages.joinToString()}",
-                title = localized(uiLanguage, "Screen Recorder Detected", "Screen Recorder Terdeteksi"),
-                message = localized(uiLanguage,
-                    "Remove the screen recorder app (${screenRecorderPackages.size} app) before starting the exam.",
-                    "Hapus aplikasi screen recorder (${screenRecorderPackages.size} app) sebelum memulai ujian."
-                )
-            )
+        // An installed screen recorder no longer blocks Start (owner decision): the exam
+        // window is FLAG_SECURE, so a recording comes out black. Android 15+ reports a real
+        // recording of the exam window through ExamScreenRecordingCallbackEffect.
 
         !bypassDisplayMirror && externalDisplayDetected ->
             StartExamBlockMessage(

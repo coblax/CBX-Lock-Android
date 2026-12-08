@@ -329,8 +329,8 @@ internal fun handleExamRuntimeWebViewRendererGone(
     callbacks.setWebViewSessionResetError(
         localized(
             uiLanguage,
-            "The exam page stopped and was closed safely. Press Start Exam Mode again to reopen a clean session.",
-            "Halaman ujian berhenti dan sudah ditutup dengan aman. Tekan Mulai Ujian lagi untuk membuka sesi bersih."
+            "The exam page stopped. Press Start Exam again to reopen it with the existing browser data.",
+            "Halaman ujian berhenti. Tekan Mulai ujian lagi untuk membuka kembali dengan data browser yang masih ada."
         )
     )
     callbacks.setSecurityIssueDialogTitle(
@@ -343,8 +343,8 @@ internal fun handleExamRuntimeWebViewRendererGone(
     callbacks.setSecurityIssueDialogMessage(
         localized(
             uiLanguage,
-            "The exam browser encountered a problem and had to close. Your session has been safely cleaned up. Press Start Exam Mode again to reopen.",
-            "Browser ujian mengalami masalah dan harus ditutup. Sesi Anda telah dibersihkan dengan aman. Tekan Mulai Ujian lagi untuk membuka kembali."
+            "Reopen the same exam here. Check the answer status with your proctor before leaving the exam.",
+            "Buka kembali ujian yang sama dari layar ini. Periksa status jawaban bersama pengawas sebelum keluar."
         )
     )
     webViewUiState.recoveryState.value = ExamRuntimeRecoveryState.ReadyToRetry

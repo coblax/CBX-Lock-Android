@@ -30,19 +30,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val RuntimeFastStaticSecurityPollIntervalMillis = 2_000L
-private const val RuntimeScreenRecorderPollIntervalMillis = 15_000L
-private const val RuntimeLowScreenRecorderPollIntervalMillis = 30_000L
-private const val RuntimeUltraScreenRecorderPollIntervalMillis = 45_000L
 
 internal fun runtimeFastStaticSecurityPollIntervalMillis(lowRamProfile: LowRamProfile): Long =
-    RuntimeFastStaticSecurityPollIntervalMillis * lowRamProfile.slowPollingMultiplier
-
-internal fun runtimeScreenRecorderPollIntervalMillis(lowRamProfile: LowRamProfile): Long =
-    when {
-        lowRamProfile.ultra -> RuntimeUltraScreenRecorderPollIntervalMillis
-        lowRamProfile.enabled -> RuntimeLowScreenRecorderPollIntervalMillis
-        else -> RuntimeScreenRecorderPollIntervalMillis
-    }
+    RuntimeFastStaticSecurityPollIntervalMillis * lowRamProfile.slowPollingMultiplier.coerceAtMost(2)
 
 internal data class RuntimeStaticSecurityUiMessage(
     val key: String,
@@ -269,15 +259,10 @@ internal fun RuntimeStaticSecurityEffects(
         )
     }
 
-    suspend fun refreshRuntimeScreenRecorder(trigger: String, forceRefresh: Boolean = false) {
+    suspend fun refreshRuntimeScreenRecorder(forceRefresh: Boolean = false) {
         refreshRuntimeScreenRecorderStateOnIo(
             context = context,
-            examSessionStarted = examSessionStarted,
-            bypassScreenRecorder = bypassScreenRecorder,
             securityUiState = securityUiState,
-            trigger = trigger,
-            recordAction = recordAction,
-            startAlarm = startAlarm,
             forceRefresh = forceRefresh,
             inFlight = screenRecorderRefreshInFlight
         )
@@ -306,39 +291,41 @@ internal fun RuntimeStaticSecurityEffects(
         }
     }
 
-    LaunchedEffect(
-        examSessionStarted,
-        bypassScreenRecorder,
-        initialScanComplete,
-        lowRamProfile
-    ) {
-        if (!initialScanComplete) {
-            return@LaunchedEffect
-        }
-        refreshRuntimeScreenRecorder("screen_recorder_effect_start")
-        if (!examSessionStarted) {
-            return@LaunchedEffect
-        }
-        // Stagger: offset this loop by 600ms relative to other polling loops.
-        delay(600L)
-        while (true) {
-            delay(runtimeScreenRecorderPollIntervalMillis(lowRamProfile))
-            // Critical trims empty the detector caches, so this round would re-read the
-            // whole package list at the worst moment; it resumes once the pause ends.
-            if (MemoryPressureCoordinator.sideChecksPaused()) {
-                recordSideCheckMemoryPause("screen_recorder_poll", recordAction)
-                continue
-            }
-            refreshRuntimeScreenRecorder("runtime_screen_recorder_poll")
+    // Installed recorder apps are only a named warning now (owner decision: the exam window is
+    // FLAG_SECURE, so they record black), so the exam no longer polls the package list. The
+    // list is read once and again after a package install/remove, for reports and the checklist.
+    LaunchedEffect(examSessionStarted, initialScanComplete) {
+        if (initialScanComplete) {
+            refreshRuntimeScreenRecorder()
         }
     }
 
-    LaunchedEffect(packageInventoryChangeNonce, bypassScreenRecorder, initialScanComplete) {
+    LaunchedEffect(packageInventoryChangeNonce, initialScanComplete) {
         if (packageInventoryChangeNonce > 0 && initialScanComplete) {
-            refreshRuntimeScreenRecorder(
-                trigger = "package_inventory_changed",
-                forceRefresh = true
-            )
+            refreshRuntimeScreenRecorder(forceRefresh = true)
+        }
+    }
+
+    // Android 15+: a real recording of the exam window raises the recorder dialog and alarm.
+    DisposableEffect(mainActivity, examSessionStarted, bypassScreenRecorder) {
+        val hostActivity = mainActivity
+        if (hostActivity == null || !examSessionStarted || bypassScreenRecorder) {
+            securityUiState.showScreenRecorderViolationDialog.value = false
+            onDispose { }
+        } else {
+            var recordingVisible = false
+            val registration = ExamScreenRecordingWatcher.register(hostActivity) { visible ->
+                val wasVisible = recordingVisible
+                recordingVisible = visible
+                applyScreenRecordingState(
+                    visible = visible,
+                    wasVisible = wasVisible,
+                    securityUiState = securityUiState,
+                    recordAction = recordAction,
+                    startAlarm = startAlarm
+                )
+            }
+            onDispose { registration?.invoke() }
         }
     }
 
@@ -427,12 +414,7 @@ internal suspend fun refreshRuntimeStaticSecurityForSessionOnIo(
     )
     refreshRuntimeScreenRecorderStateOnIo(
         context = context,
-        examSessionStarted = examSessionStarted,
-        bypassScreenRecorder = bypassScreenRecorder,
         securityUiState = securityUiState,
-        trigger = trigger,
-        recordAction = recordAction,
-        startAlarm = startAlarm,
         forceRefresh = forceRefresh
     )
 }
@@ -462,12 +444,7 @@ internal fun refreshRuntimeStaticSecurityState(
     )
     refreshRuntimeScreenRecorderState(
         context = context,
-        examSessionStarted = examSessionStarted,
-        bypassScreenRecorder = bypassScreenRecorder,
         securityUiState = securityUiState,
-        trigger = trigger,
-        recordAction = recordAction,
-        startAlarm = startAlarm,
         forceRefresh = forceRefresh
     )
 }
@@ -656,39 +633,19 @@ private fun applyRuntimeFastStaticSecuritySnapshot(
 
 internal fun refreshRuntimeScreenRecorderState(
     context: Context,
-    examSessionStarted: Boolean,
-    bypassScreenRecorder: Boolean,
     securityUiState: ExamRuntimeSecurityUiState,
-    trigger: String,
-    recordAction: (String, String, DiagnosticEventLevel) -> Unit,
-    startAlarm: () -> Unit,
     forceRefresh: Boolean = false
 ) {
-    val previousScreenRecorderDetected = securityUiState.screenRecorderPackages.value.isNotEmpty()
     val latestSnapshot = readRuntimeScreenRecorderSnapshot(
         context = context,
         forceRefresh = forceRefresh
     )
-    applyRuntimeScreenRecorderSnapshot(
-        snapshot = latestSnapshot,
-        previousScreenRecorderDetected = previousScreenRecorderDetected,
-        examSessionStarted = examSessionStarted,
-        bypassScreenRecorder = bypassScreenRecorder,
-        securityUiState = securityUiState,
-        trigger = trigger,
-        recordAction = recordAction,
-        startAlarm = startAlarm
-    )
+    securityUiState.screenRecorderPackages.setIfChanged(latestSnapshot.screenRecorderPackages)
 }
 
 internal suspend fun refreshRuntimeScreenRecorderStateOnIo(
     context: Context,
-    examSessionStarted: Boolean,
-    bypassScreenRecorder: Boolean,
     securityUiState: ExamRuntimeSecurityUiState,
-    trigger: String,
-    recordAction: (String, String, DiagnosticEventLevel) -> Unit,
-    startAlarm: () -> Unit,
     forceRefresh: Boolean = false,
     inFlight: AtomicBoolean? = null
 ) {
@@ -696,80 +653,51 @@ internal suspend fun refreshRuntimeScreenRecorderStateOnIo(
         return
     }
     try {
-        val previousScreenRecorderDetected = withContext(Dispatchers.Main.immediate) {
-            securityUiState.screenRecorderPackages.value.isNotEmpty()
-        }
         val latestSnapshot = readRuntimeScreenRecorderSnapshotOnIo(
             context = context,
             forceRefresh = forceRefresh
         )
         withContext(Dispatchers.Main.immediate) {
-            applyRuntimeScreenRecorderSnapshot(
-                snapshot = latestSnapshot,
-                previousScreenRecorderDetected = previousScreenRecorderDetected,
-                examSessionStarted = examSessionStarted,
-                bypassScreenRecorder = bypassScreenRecorder,
-                securityUiState = securityUiState,
-                trigger = trigger,
-                recordAction = recordAction,
-                startAlarm = startAlarm
-            )
+            securityUiState.screenRecorderPackages.setIfChanged(latestSnapshot.screenRecorderPackages)
         }
     } finally {
         exitRuntimeDetectorRefresh(inFlight)
     }
 }
 
-private fun applyRuntimeScreenRecorderSnapshot(
-    snapshot: RuntimeScreenRecorderSnapshot,
-    previousScreenRecorderDetected: Boolean,
-    examSessionStarted: Boolean,
-    bypassScreenRecorder: Boolean,
+/**
+ * Applies one Android 15+ screen recording callback state. Only a recording that actually
+ * captures the exam window counts; an installed recorder app alone does not.
+ */
+internal fun applyScreenRecordingState(
+    visible: Boolean,
+    wasVisible: Boolean,
     securityUiState: ExamRuntimeSecurityUiState,
-    trigger: String,
     recordAction: (String, String, DiagnosticEventLevel) -> Unit,
     startAlarm: () -> Unit
 ) {
-    val latestScreenRecorderPackages = snapshot.screenRecorderPackages
-
-    securityUiState.screenRecorderPackages.setIfChanged(latestScreenRecorderPackages)
-
-    fun boolLabel(value: Boolean): String = if (value) "yes" else "no"
-    fun screenRecorderDetails(): String =
-        "trigger=$trigger | count=${latestScreenRecorderPackages.size} | " +
-            "packages=${latestScreenRecorderPackages.joinToString().ifBlank { "-" }} | " +
-            "bypass=${boolLabel(bypassScreenRecorder)}"
-
-    if (!examSessionStarted) {
-        securityUiState.showScreenRecorderViolationDialog.value = false
-        return
-    }
-
-    val screenRecorderDetected = latestScreenRecorderPackages.isNotEmpty()
+    fun details(): String =
+        "trigger=screen_recording_callback | recording=${if (visible) "visible" else "stopped"} | " +
+            "installed_recorders=${securityUiState.screenRecorderPackages.value.joinToString().ifBlank { "-" }}"
     when {
-        screenRecorderDetected && !bypassScreenRecorder -> {
-            if (!securityUiState.showScreenRecorderViolationDialog.value) {
-                securityUiState.screenRecorderViolationCount.intValue += 1
-                recordAction(
-                    ExamRuntimeHardeningDiagnostics.ScreenRecorderDetected,
-                    screenRecorderDetails(),
-                    DiagnosticEventLevel.SECURITY
-                )
-            }
+        visible && !wasVisible -> {
+            securityUiState.screenRecorderViolationCount.intValue += 1
+            recordAction(
+                ExamRuntimeHardeningDiagnostics.ScreenRecorderDetected,
+                details(),
+                DiagnosticEventLevel.SECURITY
+            )
             securityUiState.showScreenRecorderViolationDialog.value = true
-            if (!previousScreenRecorderDetected) {
-                startAlarm()
-            }
+            startAlarm()
         }
-        previousScreenRecorderDetected && !screenRecorderDetected -> {
+        !visible && wasVisible -> {
             recordAction(
                 ExamRuntimeHardeningDiagnostics.ScreenRecorderCleared,
-                screenRecorderDetails(),
+                details(),
                 DiagnosticEventLevel.INFO
             )
             securityUiState.showScreenRecorderViolationDialog.value = false
         }
-        else -> securityUiState.showScreenRecorderViolationDialog.value = false
     }
 }
 
@@ -780,8 +708,8 @@ internal fun resolveRuntimeStaticSecurityUiMessage(
         securityUiState.showScreenRecorderViolationDialog.value ->
             RuntimeStaticSecurityUiMessage(
                 key = "screen_recorder",
-                title = "Screen Recorder Terdeteksi",
-                message = "Aplikasi screen recorder terdeteksi saat ujian berjalan. Hapus/nonaktifkan aplikasi tersebut, lalu refresh status keamanan."
+                title = "Layar Sedang Direkam",
+                message = "Layar ujian sedang direkam. Hentikan perekaman layar, lalu refresh status keamanan."
             )
         securityUiState.showDisplayMirrorViolationDialog.value ->
             RuntimeStaticSecurityUiMessage(

@@ -71,6 +71,7 @@ class InstallerLogicTest {
 
     @Test
     fun damagedFileIsToldApartFromAPhoneThatCannotReadAnIntactOne() {
+        assertEquals(listOf(PrecheckProblem.BundleNotOfficial), check(inspection = intact.copy(certSha256 = null)))
         assertEquals(
             listOf(PrecheckProblem.BundleDamaged),
             check(inspection = intact.copy(actualSha256 = "00".repeat(32), parsedByPhone = false))

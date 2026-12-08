@@ -37,6 +37,15 @@ internal fun AppSwitchSignal.diagnosticLabel(): String {
     }
 }
 
+/** The visibility callback alone does not say why the exam was covered. */
+internal const val AppSwitchVisibilityInterruptedCode = "APP_SWITCH_VISIBILITY_INTERRUPTED"
+
+internal fun appSwitchAlarmDetailRef(trigger: String?, originalRef: String): String = when (trigger) {
+    AppSwitchSignal.UserLeaveHint.diagnosticLabel() -> "app_switch:APP_SWITCH_DETECTED"
+    AppSwitchSignal.LifecycleResumeFallback.diagnosticLabel() -> "app_switch:$AppSwitchVisibilityInterruptedCode"
+    else -> originalRef
+}
+
 internal enum class AppSwitchProtectionMode {
     ProtectedByPinning,
     FallbackGuardOnly,

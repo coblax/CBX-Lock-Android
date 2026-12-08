@@ -26,15 +26,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * Exam sites whose connection is not protected, from badssl.com's public test hosts and
- * plain http. The school wants the exam to go ahead whenever its server is online: the
- * page opens on every Android version, the student is warned, and a broken certificate
- * on some third-party resource is still refused.
- */
+/** Reject broken TLS even when the server is reachable. Explicit HTTP still carries a warning. */
 class ExamWebViewInsecureSiteTest {
-    /** Android 9's WebView reports an expired certificate as a date problem. */
-    private val ExpiredCertificate = arrayOf("certificate_SSL_EXPIRED", "certificate_SSL_DATE_INVALID")
+    @get:Rule val testName = org.junit.rules.TestName()
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -47,6 +41,7 @@ class ExamWebViewInsecureSiteTest {
 
     @Before
     fun needsInternet() {
+        if (testName.methodName == "localUntrustedCertificateIsRejected") return
         val reachable = runCatching {
             Socket().use { it.connect(InetSocketAddress("badssl.com", 443), 5_000) }
         }.isSuccess
@@ -64,8 +59,7 @@ class ExamWebViewInsecureSiteTest {
     }
 
     /** A page on this device answering every request with [response]. */
-    private fun serveLocally(response: String): String {
-        val socket = ServerSocket(0)
+    private fun serveLocally(response: String, socket: ServerSocket = ServerSocket(0)): String {
         localServer = socket
         Thread({
             while (!socket.isClosed) {
@@ -83,7 +77,8 @@ class ExamWebViewInsecureSiteTest {
                 }
             }
         }, "exam-insecure-site-http").apply { isDaemon = true; start() }
-        return "http://localhost:${socket.localPort}/ujian"
+        val scheme = if (socket is javax.net.ssl.SSLServerSocket) "https" else "http"
+        return "$scheme://localhost:${socket.localPort}/ujian"
     }
 
     private fun redirectingTo(target: String) = serveLocally(
@@ -171,37 +166,56 @@ class ExamWebViewInsecureSiteTest {
         }
     }
 
-    @Test
-    fun expiredCertificateOpensWithAWarning() =
-        assertOpensWithAWarning("https://expired.badssl.com/", insecurity = ExpiredCertificate)
+    private fun assertCertificateRejected(url: String) {
+        open(url)
+        awaitSettled(url)
+        composeRule.runOnIdle {
+            assertTrue(events.toString(), events.any { it.startsWith("raw ssl:") })
+            assertTrue(events.toString(), loadErrors.isNotEmpty())
+            assertEquals(0, successfulLoads.get())
+        }
+    }
 
-    @Test
-    fun certificateForAnotherHostOpensWithAWarning() =
-        assertOpensWithAWarning("https://wrong.host.badssl.com/", insecurity = arrayOf("certificate_SSL_ID_MISMATCH"))
+    @Test fun localUntrustedCertificateIsRejected() {
+        val alias = "cbx-test-" + java.util.UUID.randomUUID()
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            val generator = java.security.KeyPairGenerator.getInstance("EC", "AndroidKeyStore")
+            generator.initialize(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                // Conscrypt signs the already hashed handshake with NONEwithECDSA.
+                .setDigests("NONE", "SHA-256")
+                .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=localhost"))
+                .build())
+            val pair = generator.generateKeyPair()
+            val cert = store.getCertificate(alias) as java.security.cert.X509Certificate
+            val manager = object : javax.net.ssl.X509ExtendedKeyManager() {
+                override fun getPrivateKey(name: String?) = pair.private
+                override fun getCertificateChain(name: String?) = arrayOf(cert)
+                override fun getClientAliases(type: String?, issuers: Array<out java.security.Principal>?) = null
+                override fun chooseClientAlias(types: Array<out String>?, issuers: Array<out java.security.Principal>?, socket: Socket?) = null
+                override fun getServerAliases(type: String?, issuers: Array<out java.security.Principal>?) =
+                    if (type == "EC") arrayOf(alias) else null
+                override fun chooseServerAlias(type: String?, issuers: Array<out java.security.Principal>?, socket: Socket?) =
+                    if (type == "EC") alias else null
+                override fun chooseEngineServerAlias(type: String?, issuers: Array<out java.security.Principal>?, engine: javax.net.ssl.SSLEngine?) =
+                    if (type == "EC") alias else null
+            }
+            val tls = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(arrayOf(manager), null, null) }
+            val socket = tls.serverSocketFactory.createServerSocket(0, 4, java.net.InetAddress.getLoopbackAddress())
+            assertCertificateRejected(serveLocally("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", socket))
+        } finally {
+            store.deleteEntry(alias)
+        }
+    }
 
-    @Test
-    fun selfSignedCertificateOpensWithAWarning() =
-        assertOpensWithAWarning("https://self-signed.badssl.com/", insecurity = arrayOf("certificate_SSL_UNTRUSTED"))
-
-    @Test
-    fun untrustedRootOpensWithAWarning() =
-        assertOpensWithAWarning("https://untrusted-root.badssl.com/", insecurity = arrayOf("certificate_SSL_UNTRUSTED"))
-
-    /** A link that is just the server's address, which WebView reports back with a "/". */
-    @Test
-    fun expiredCertificateOnABareServerAddressOpensWithAWarning() = assertOpensWithAWarning(
-        "https://expired.badssl.com",
-        landsOn = "https://expired.badssl.com/",
-        insecurity = ExpiredCertificate
-    )
-
-    /** The school's link forwards to a server with an expired certificate. */
-    @Test
-    fun expiredCertificateAfterARedirectOpensWithAWarning() = assertOpensWithAWarning(
-        redirectingTo("https://expired.badssl.com/"),
-        landsOn = "https://expired.badssl.com/",
-        insecurity = ExpiredCertificate
-    )
+    @Test fun expiredCertificateIsRejected() = assertCertificateRejected("https://expired.badssl.com/")
+    @Test fun wrongHostIsRejected() = assertCertificateRejected("https://wrong.host.badssl.com/")
+    @Test fun selfSignedIsRejected() = assertCertificateRejected("https://self-signed.badssl.com/")
+    @Test fun untrustedRootIsRejected() = assertCertificateRejected("https://untrusted-root.badssl.com/")
+    @Test fun bareAddressIsRejected() = assertCertificateRejected("https://expired.badssl.com")
+    @Test fun redirectedCertificateIsRejected() =
+        assertCertificateRejected(redirectingTo("https://expired.badssl.com/"))
 
     @Test
     fun plainHttpOpensWithAWarning() =

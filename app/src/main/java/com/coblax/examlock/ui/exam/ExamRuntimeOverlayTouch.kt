@@ -1,6 +1,7 @@
 package com.coblax.examlock.ui.exam
 
 import android.os.SystemClock
+import android.view.MotionEvent
 import com.coblax.examlock.model.DiagnosticEventLevel
 import com.coblax.examlock.OverlaySignal
 import java.util.Locale
@@ -13,6 +14,8 @@ internal fun handleExamRuntimeOverlayObscuredTouch(
     deviceQuirkProfile: ExamRuntimeDeviceQuirkProfile,
     lastTrustedRuntimeChromeActionElapsedMs: Long?,
     lastTrustedRuntimeChromeActionReason: String?,
+    lastObscuredTouchBlockedElapsedMs: Long?,
+    onObscuredTouchBlocked: (Long) -> Unit,
     currentOverlayEventDetails: (OverlaySignal, String?) -> String,
     recordAction: (String, String, DiagnosticEventLevel) -> Unit,
     recordOverlayEvent: (String, OverlaySignal, DiagnosticEventLevel, String?) -> Unit,
@@ -104,6 +107,18 @@ internal fun handleExamRuntimeOverlayObscuredTouch(
             false
         }
         ExamOverlayTouchDecision.BlockAndReport -> {
+            // Only the start of a tap counts; the rest of a blocked gesture is dropped quietly.
+            if (touchSignal.actionMasked != MotionEvent.ACTION_DOWN) return true
+            val repeated = isRepeatedExamObscuredTouch(nowElapsedMs, lastObscuredTouchBlockedElapsedMs)
+            onObscuredTouchBlocked(nowElapsedMs)
+            if (!repeated) {
+                recordAction(
+                    ExamRuntimeHardeningDiagnostics.OverlayTouchWarning,
+                    currentOverlayEventDetails(OverlaySignal.ObscuredTouch, "$touchContext | first_covered_tap=blocked"),
+                    DiagnosticEventLevel.WARNING
+                )
+                return true
+            }
             recordOverlayEvent(
                 "OVERLAY_TOUCH_DETECTED",
                 OverlaySignal.ObscuredTouch,

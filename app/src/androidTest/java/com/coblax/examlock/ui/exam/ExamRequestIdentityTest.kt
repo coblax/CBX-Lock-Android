@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
 import com.coblax.examlock.LowRamProfile
 import com.coblax.examlock.applyExamWebViewSettings
+import com.coblax.examlock.installExamNativeFullscreenDocumentStartScriptIfSupported
 import com.coblax.examlock.config.DefaultExamUserAgent
 import java.io.IOException
 import java.net.ServerSocket
@@ -114,6 +115,33 @@ class ExamRequestIdentityTest {
         else -> Triple("200 OK", "Access-Control-Allow-Origin: *\r\n", "<html><body><p>$path</p></body></html>")
     }
 
+    @Test fun onlyTheExamDocumentCanUseNativeTransport() {
+        val received = ConcurrentLinkedQueue<String>()
+        composeRule.setContent {
+            AndroidView(factory = { context ->
+                SecureExamWebView(context).apply {
+                    webView = this
+                    settings.javaScriptEnabled = true
+                    trustedOrigin = "https://exam.test"
+                    pageBridge.participant = com.coblax.examlock.ExamParticipantCaptureBridge { data, _ ->
+                        received.add(data.orEmpty())
+                    }
+                    installExamNativeFullscreenDocumentStartScriptIfSupported()
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                            evaluateJavascript(pageBridge.installScript("https://exam.test") +
+                                ";CbxPageTransport.capture('wrong','denied','test');" +
+                                "ExamParticipantCaptureBridge.onParticipantContextCaptured('allowed','test');", null)
+                        }
+                    }
+                    loadDataWithBaseURL("https://exam.test/", "<html>fixture</html>", "text/html", "UTF-8", null)
+                }
+            })
+        }
+        composeRule.waitUntil(15000) { received.contains("allowed") }
+        assertTrue(received.none { it == "denied" })
+    }
+
     private fun open(url: String, appKey: String) {
         composeRule.setContent {
             AndroidView(factory = { context ->
@@ -152,9 +180,9 @@ class ExamRequestIdentityTest {
     }
 
     @Test
-    fun everyExamRequestCarriesTheMarkerAndTheKey() {
+    fun cleartextRequestsKeepTheMarkerButNeverReceiveTheKey() {
         val port = startServer()
-        open("http://localhost:$port/login", appKey = "223611")
+        open("http://localhost:$port/login", appKey = "test-key")
         awaitPath("/final")
         awaitPath("/cross")
 
@@ -166,7 +194,7 @@ class ExamRequestIdentityTest {
         exam.forEach { request ->
             val ua = request.header("User-Agent").orEmpty()
             assertTrue("UA for ${request.path}: $ua", ua.startsWith("Mozilla/") && ua.endsWith(" CBXExamLockAndroid"))
-            assertEquals("key for ${request.path}", "223611", request.header("X-CBX-App-Key"))
+            assertNull("key for ${request.path}", request.header("X-CBX-App-Key"))
         }
 
         val cross = requests.first { it.path == "/cross" }

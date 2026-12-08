@@ -36,7 +36,6 @@ import com.coblax.examlock.model.NetworkTimelineEntry
 import com.coblax.examlock.runtime.LowRamDispatchers
 import com.coblax.examlock.readClipboardSnapshotFull
 import com.coblax.examlock.readClipboardSnapshotLite
-import com.coblax.examlock.runtime.sendTelegramAlarmAcknowledge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -174,45 +173,11 @@ internal class ExamRuntimeMonitoringOps(
 
         adminUiState.lastAlarmAcknowledgeDedupKey.value = dedupeKey
         adminUiState.lastAlarmAcknowledgeAtElapsedMs.longValue = nowElapsedMs
-        if (!com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) ||
-            !com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.isAuditConsentGranted(context)
-        ) {
-            callbacks.recordAction(
-                "ALARM_ACKNOWLEDGED",
-                buildAlarmAckEventDetails(payload = alarmPayload, result = "local_only"),
-                DiagnosticEventLevel.INFO
-            )
-            return
-        }
         callbacks.recordAction(
             "ALARM_ACKNOWLEDGED",
-            buildAlarmAckEventDetails(payload = alarmPayload, result = "queued"),
+            buildAlarmAckEventDetails(payload = alarmPayload, result = "acknowledged"),
             DiagnosticEventLevel.INFO
         )
-
-        coroutineScope.launch(launchExceptionHandler) {
-            sendTelegramAlarmAcknowledge(context, alarmPayload)
-                .onSuccess {
-                    callbacks.recordAction(
-                        "ALARM_ACK_TG_SENT",
-                        buildAlarmAckEventDetails(payload = alarmPayload, result = "sent"),
-                        DiagnosticEventLevel.INFO
-                    )
-                }
-                .onFailure { error ->
-                    val errorSummary = error.message?.take(160)
-                        ?: error.javaClass.simpleName.take(160)
-                    callbacks.recordAction(
-                        "ALARM_ACK_TG_FAILED",
-                        buildAlarmAckEventDetails(
-                            payload = alarmPayload,
-                            result = "failed",
-                            extra = "error=$errorSummary"
-                        ),
-                        DiagnosticEventLevel.ERROR
-                    )
-                }
-        }
     }
 
     fun confirmClipboardViolation(
@@ -260,10 +225,11 @@ internal class ExamRuntimeMonitoringOps(
             return
         }
         val beforeBackgroundSnapshot = readClipboardSnapshotLite(context)
-        clipboardUiState.clipboardPreBackgroundFingerprint.value = beforeBackgroundSnapshot.decisionFingerprint
+        clipboardUiState.clipboardPreBackgroundFingerprint.value = if (beforeBackgroundSnapshot.readErrorOccurred)
+            clipboardUiState.clipboardDecisionFingerprint.value else beforeBackgroundSnapshot.decisionFingerprint
         clipboardUiState.clipboardPreBackgroundSignature.value = null
-        clipboardUiState.clipboardPreBackgroundSemanticSignature.value =
-            beforeBackgroundSnapshot.semanticSignature.ifBlank { null }
+        clipboardUiState.clipboardPreBackgroundSemanticSignature.value = if (beforeBackgroundSnapshot.readErrorOccurred)
+            clipboardUiState.clipboardDecisionSemanticSignature.value else beforeBackgroundSnapshot.semanticSignature.ifBlank { null }
         clipboardUiState.clipboardResumeCheckPending.value = true
         clipboardUiState.lastClipboardDecision.value = "resume_check_armed:$reason"
     }

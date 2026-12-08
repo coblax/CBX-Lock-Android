@@ -188,9 +188,7 @@ class InstallerActivity : Activity() {
     private fun showCheckedState() {
         val bundle = bundle ?: return
         val device = device ?: return
-        // A phone that cannot parse an intact file may still install through a session, so it
-        // is reported but not a stop.
-        val blocking = problems - PrecheckProblem.UnreadableOnThisPhone
+        val blocking = problems
         if (blocking.isNotEmpty()) {
             val explanations = blocking.map { explainPrecheck(it, bundle, device, texts) }
             val first = explanations.first()
@@ -261,16 +259,14 @@ class InstallerActivity : Activity() {
             }
             return
         }
-        val unreadable = PrecheckProblem.UnreadableOnThisPhone in problems
         showState(
-            tone = if (unreadable) Tone.Warning else Tone.Info,
+            tone = Tone.Info,
             title = if (current == null) {
                 texts.t("Ready to install", "Siap memasang")
             } else {
                 texts.t("Ready to update", "Siap memperbarui")
             },
             body = when {
-                unreadable -> explainPrecheck(PrecheckProblem.UnreadableOnThisPhone, bundle, device, texts).advice
                 current == null -> texts.t(
                     "CBX Lock v${bundle.versionName} will be installed. Choose Install on the next screen.",
                     "CBX Lock v${bundle.versionName} akan dipasang. Pilih Instal di layar berikutnya."
@@ -280,19 +276,9 @@ class InstallerActivity : Activity() {
                     "CBX Lock v${current.versionName} akan diperbarui ke v${bundle.versionName}."
                 )
             },
-            technicalText = if (unreadable) PrecheckProblem.UnreadableOnThisPhone.code else null,
+            technicalText = null,
             primary = texts.t("Install CBX Lock", "Pasang CBX Lock") to ::startInstall
         )
-        if (unreadable) {
-            val explanation = explainPrecheck(PrecheckProblem.UnreadableOnThisPhone, bundle, device, texts)
-            report(
-                stage = "precheck",
-                code = explanation.code,
-                studentTitle = explanation.title,
-                needsAdmin = true,
-                problemCodes = listOf(explanation.code)
-            )
-        }
     }
 
     private fun showCheckCrashed(error: Throwable) {

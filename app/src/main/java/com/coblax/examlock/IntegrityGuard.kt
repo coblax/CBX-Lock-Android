@@ -105,7 +105,7 @@ object IntegrityGuard {
     fun check(context: Context, baselineFingerprint: String?): IntegrityCheckResult {
         val issues = mutableListOf<String>()
         val expectedHash = expectedDexHash(context)
-        val actualHash = readDexHash(context)
+        val actualHash = readDexHash(context).ifBlank { readDexHashKotlin(context.packageCodePath) }
             .replace(" ", "")
             .uppercase(Locale.US)
 

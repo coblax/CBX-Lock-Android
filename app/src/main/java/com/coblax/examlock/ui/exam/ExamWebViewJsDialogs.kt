@@ -21,10 +21,16 @@ internal fun WebView?.showExamJsDialog(
     result: JsResult?,
     withCancel: Boolean,
     isPrompt: Boolean = false,
-    promptDefault: String? = null
+    promptDefault: String? = null,
+    caller: String? = null,
+    title: String? = null
 ): Boolean {
     val context = this?.context ?: return false
     if (result == null) return false
+    if (this is SecureExamWebView && (trustedOrigin == null || examOrigin(caller) != trustedOrigin || examOrigin(url) != trustedOrigin)) {
+        result.cancel()
+        return true
+    }
     var answered = false
     val input = if (isPrompt) {
         EditText(context).apply {
@@ -45,6 +51,7 @@ internal fun WebView?.showExamJsDialog(
     }
     return runCatching {
         val dialog = AlertDialog.Builder(context)
+            .setTitle(title)
             .setMessage(message.orEmpty())
             .apply { input?.let(::setView) }
             .setPositiveButton(android.R.string.ok) { _, _ -> answer(confirmed = true) }

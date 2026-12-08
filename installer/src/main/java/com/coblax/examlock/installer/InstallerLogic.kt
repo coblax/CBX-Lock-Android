@@ -118,7 +118,7 @@ internal fun evaluatePrechecks(
     }
     val official = normalizeHex(officialCertSha256)
     val bundleCert = inspection.certSha256?.let(::normalizeHex)
-    if (intact && official.isNotEmpty() && bundleCert != null && bundleCert != official) {
+    if (intact && (official.length != 64 || (inspection.parsedByPhone && bundleCert != official))) {
         problems += PrecheckProblem.BundleNotOfficial
     }
     if (installed != null) {
@@ -211,8 +211,8 @@ internal fun explainPrecheck(
             problem.code,
             t("This phone cannot read the CBX Lock package", "HP ini tidak bisa membaca paket CBX Lock"),
             t(
-                "The file is intact, so this is a phone compatibility problem. The admin has been told; you can still try installing.",
-                "File-nya utuh, jadi ini masalah kecocokan HP. Admin sudah diberi tahu; Anda tetap bisa mencoba memasang."
+                "The phone could not verify this package. Ask the administrator for a compatible official build.",
+                "HP tidak dapat memverifikasi paket ini. Minta versi resmi yang kompatibel kepada admin."
             )
         )
         PrecheckProblem.OtherCbxSignature -> Explanation(

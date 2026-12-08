@@ -28,11 +28,8 @@ import com.coblax.examlock.applyExamWebViewSettings
 import com.coblax.examlock.attachExamKeyboardBridge
 import com.coblax.examlock.attachExamNativeFullscreenBridge
 import com.coblax.examlock.attachExamParticipantCaptureBridge
-import com.coblax.examlock.config.ExamNativeFullscreenBridgeInstallScript
-import com.coblax.examlock.config.InstallExamKeyboardScript
 import com.coblax.examlock.ExamParticipantCaptureBridge
 import com.coblax.examlock.ExamQrPayload
-import com.coblax.examlock.format.buildExamNativeFullscreenStateSyncScript
 import com.coblax.examlock.GeofenceRuntimeStatus
 import com.coblax.examlock.i18n.tr
 import com.coblax.examlock.installExamNativeFullscreenDocumentStartScriptIfSupported
@@ -71,7 +68,6 @@ private fun ExamRuntimeSessionMainContent(
     examAppKey: String,
     fullScreenContainer: FrameLayout,
     fullScreenCustomView: View?,
-    nativeExamFullscreenActive: Boolean,
     onRefreshMapViewerActionLogged: () -> Unit,
     onOverlayObscuredTouch: (ExamOverlayTouchSignal) -> Boolean,
     onShowBuiltInExamKeyboardChange: (Boolean) -> Unit,
@@ -109,6 +105,7 @@ private fun ExamRuntimeSessionMainContent(
         return
     }
 
+    val portalDialogTitle = tr("Exam portal message", "Pesan portal ujian")
     val leavePageMessage = tr(
         "Leave this page? Changes you made may not be saved.",
         "Tinggalkan halaman ini? Perubahan yang belum disimpan bisa hilang."
@@ -143,6 +140,10 @@ private fun ExamRuntimeSessionMainContent(
                         isLongClickable = false
                         isHapticFeedbackEnabled = false
                         setOnLongClickListener { true }
+                        // HTTP cache is shared across WebViews, including on Ultra devices.
+                        // This does not clear cookies or IndexedDB needed for stall recovery.
+                        clearCache(true)
+                        trustedOrigin = examOrigin(payload.examUrl)
                         attachExamParticipantCaptureBridge(participantCaptureBridge)
                         attachExamNativeFullscreenBridge(nativeFullscreenBridge)
                         installExamNativeFullscreenDocumentStartScriptIfSupported()
@@ -207,14 +208,14 @@ private fun ExamRuntimeSessionMainContent(
                                 url: String?,
                                 message: String?,
                                 result: JsResult?
-                            ): Boolean = view.showExamJsDialog(message, result, withCancel = false)
+                            ): Boolean = view.showExamJsDialog(message, result, withCancel = false, caller = url, title = portalDialogTitle)
 
                             override fun onJsConfirm(
                                 view: WebView?,
                                 url: String?,
                                 message: String?,
                                 result: JsResult?
-                            ): Boolean = view.showExamJsDialog(message, result, withCancel = true)
+                            ): Boolean = view.showExamJsDialog(message, result, withCancel = true, caller = url, title = portalDialogTitle)
 
                             override fun onJsPrompt(
                                 view: WebView?,
@@ -227,6 +228,7 @@ private fun ExamRuntimeSessionMainContent(
                                 result,
                                 withCancel = true,
                                 isPrompt = true,
+                                caller = url, title = portalDialogTitle,
                                 promptDefault = defaultValue
                             )
 
@@ -238,7 +240,7 @@ private fun ExamRuntimeSessionMainContent(
                                 result: JsResult?
                             ): Boolean = view.showExamJsDialog(
                                 message?.takeIf { it.isNotBlank() } ?: leavePageMessage,
-                                result,
+                                caller = url, title = portalDialogTitle, result = result,
                                 withCancel = true
                             )
 
@@ -282,7 +284,6 @@ private fun ExamRuntimeSessionMainContent(
                         bridge = keyboardBridge,
                         onHideSystemKeyboard = if (useBuiltInExamKeyboard) onHideSystemKeyboard else null
                     )
-                    webView.evaluateExamJavascriptSafely(InstallExamKeyboardScript)
                     if (!useBuiltInExamKeyboard) {
                         onShowBuiltInExamKeyboardChange(false)
                         webView.post {
@@ -295,10 +296,8 @@ private fun ExamRuntimeSessionMainContent(
                         webView.requestedExamUrl = payload.examUrl
                     }
                     webView.updateExamUserAgentSafely(effectiveExamUserAgent)
-                    webView.evaluateExamJavascriptSafely(ExamNativeFullscreenBridgeInstallScript)
-                    webView.evaluateExamJavascriptSafely(
-                        buildExamNativeFullscreenStateSyncScript(nativeExamFullscreenActive)
-                    )
+                    // The page-finish callback installs the fullscreen hook. The keyed
+                    // effect synchronizes its state without re-injecting on recomposition.
                     // Note: do NOT clear webViewErrorMessage here — the WebViewClient
                     // callbacks (onReceivedError, onReceivedHttpError) manage the error
                     // state. Clearing it on every recomposition was racing with those
@@ -350,7 +349,6 @@ internal fun ExamRuntimeSessionRenderedUi(
     examAppKey: String,
     fullScreenContainer: FrameLayout,
     fullScreenCustomView: View?,
-    nativeExamFullscreenActive: Boolean,
     runtimeDialogsState: ExamRuntimeDialogsState,
     runtimeDialogsActions: ExamRuntimeDialogsActions,
     pendingSection: DiagnosticSection?,
@@ -422,7 +420,6 @@ internal fun ExamRuntimeSessionRenderedUi(
                 examAppKey = examAppKey,
                 fullScreenContainer = fullScreenContainer,
                 fullScreenCustomView = fullScreenCustomView,
-                nativeExamFullscreenActive = nativeExamFullscreenActive,
                 onRefreshMapViewerActionLogged = onRefreshMapViewerActionLogged,
                 onOverlayObscuredTouch = onOverlayObscuredTouch,
                 onShowBuiltInExamKeyboardChange = onShowBuiltInExamKeyboardChange,
@@ -462,14 +459,15 @@ internal fun ExamRuntimeSessionRenderedUi(
                 onCancelPreflight = {
                     cancelStartExamPreflight(startExamPreflightState)
                 },
-                lockTaskRequestPending = lockTaskRequestPending
+                lockTaskRequestPending = lockTaskRequestPending,
+                examSessionStarted = examSessionStarted,
+                onRequestHelp = onSendStaticSecurityReport
             )
             RuntimeStaticSecurityDialogsHost(
                 securityUiState = securityUiState,
                 onOpenAppSettings = onOpenStaticSecurityAppSettings,
                 onOpenCastSettings = onOpenStaticSecurityCastSettings,
-                onRefreshStatus = onRefreshStaticSecurityStatus,
-                onSendReport = onSendStaticSecurityReport
+                onRefreshStatus = onRefreshStaticSecurityStatus
             )
         }
         // Full-screen pinning overlay — shown when screen pinning is being activated.

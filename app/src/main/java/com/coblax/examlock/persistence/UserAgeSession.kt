@@ -43,6 +43,7 @@ internal object UserAgeSession {
     fun finishSession(context: Context) = beginSession(context)
 
     fun reset(context: Context) {
+        ExamStallLogStore.forgetRecovery(context)
         group = UserAgeGroup.Unknown
         TelegramDiagnosticsConsentStore.revokeConsent(context)
         TelegramMessageQueueHolder.shutdown()

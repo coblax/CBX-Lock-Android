@@ -531,6 +531,17 @@ internal object MemoryPressureCoordinator {
 
     fun sideChecksPausedUntilElapsedMs(): Long = sideChecksPausedUntilElapsedMs
 
+    // Android 14+ does not send the legacy running-critical trim callback.
+    // A system sample can suspend optional work without forcing a GC or faking a trim.
+    @Suppress("DEPRECATION")
+    fun pauseSideChecksForSystemPressure() {
+        sideChecksPausedUntilElapsedMs = nextSideCheckPauseDeadline(
+            level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            currentDeadlineElapsedMs = sideChecksPausedUntilElapsedMs
+        )
+    }
+
     private val loggedSideCheckPauses = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** True once per pause window for [check], so a skipped round is logged only once. */

@@ -216,7 +216,11 @@ internal fun buildPreparationQuickFixActions(
                         onClick = onReinstallOfficialApk
                     )
                 }
-                if (reinstallApkFixNeeded) {
+                // Shown for every "reinstall the official app" case, link or not: without an
+                // admin link the handler tells the student to get the installer from the proctor.
+                val apkIntegrityFailed = !state.runtimeSecurity.integrityBypassActive &&
+                    (state.runtimeSecurity.integrityDetected || signatureMismatchDetected)
+                if (apkIntegrityFailed) {
                     addQuickFix(
                         text = t("Install Official APK Again", "Instal Ulang APK Resmi"),
                         severity = QuickFixSeverity.Blocking,
@@ -228,15 +232,33 @@ internal fun buildPreparationQuickFixActions(
                         onClick = onReinstallOfficialApk
                     )
                 }
-                if (showAdbFix) {
+                if (overlayShieldFailedBlocking(state)) {
                     addQuickFix(
-                        text = t("Turn Off Developer Options", "Matikan Opsi Pengembang"),
-                        reason = t("Developer options and USB debugging allow external access to exam data.", "Opsi pengembang dan USB debugging memungkinkan akses eksternal ke data ujian."),
+                        code = "overlay_reinstall_official_apk",
+                        text = t("Install Official APK Again", "Instal Ulang APK Resmi"),
+                        severity = QuickFixSeverity.Blocking,
+                        target = null,
+                        priority = 37,
+                        section = PreparationSection.RuntimeInteraction,
+                        fieldText = t("Install Official APK", "Instal APK Resmi"),
+                        onClick = onReinstallOfficialApk
+                    )
+                }
+                if (showAdbFix) {
+                    // Developer options alone are allowed now; name what actually blocks.
+                    val adbFixLabel = if (adbInspection.adbEnabled) {
+                        t("Turn Off USB Debugging", "Matikan USB Debugging")
+                    } else {
+                        t("Turn Off Wireless Debugging", "Matikan Wireless Debugging")
+                    }
+                    addQuickFix(
+                        text = adbFixLabel,
+                        reason = t("USB and wireless debugging allow external access to exam data.", "USB dan wireless debugging memungkinkan akses eksternal ke data ujian."),
                         severity = QuickFixSeverity.Blocking,
                         target = QuickFixTarget.All,
                         priority = 20,
                         section = PreparationSection.DeviceIntegrity,
-                        fieldText = t("Turn Off Developer Options", "Matikan Opsi Pengembang"),
+                        fieldText = adbFixLabel,
                         opensExternalSettings = true,
                         onClick = onOpenDeveloperOptionsSettings
                     )
@@ -612,9 +634,10 @@ internal fun buildPreparationQuickFixActions(
                     addQuickFix(
                         code = "screen_recorder_settings",
                         text = t("Open Recorder App Settings", "Buka Setelan Aplikasi Perekam"),
-                        severity = QuickFixSeverity.Blocking,
+                        // Only a warning: an installed recorder no longer blocks Start.
+                        severity = QuickFixSeverity.Warning,
                         target = QuickFixTarget.ScreenRecorder,
-                        priority = 50,
+                        priority = 215,
                         section = PreparationSection.RuntimeSecurity,
                         fieldText = t("Remove or Disable Recorder", "Hapus/Nonaktifkan Perekam"),
                         opensExternalSettings = true,

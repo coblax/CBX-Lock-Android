@@ -3,6 +3,8 @@ package com.coblax.examlock.ui.exam
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -64,13 +66,130 @@ class ExamSiteInfoProbeTest {
         assertNull(site.nama)
     }
 
+    @Test
+    fun recreatedWebViewReadsAnswersFromSameOriginStorage() {
+        // Serve a synthetic sync acknowledgement on loopback. No CBT account or real
+        // answer is involved. The test verifies that the page waits for this response.
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 30_000
+            val received = AtomicReference<String?>()
+            val worker = Thread {
+                runCatching {
+                    // WebView can request a favicon or open a speculative connection.
+                    while (received.get() == null) {
+                        try {
+                            server.accept().use { socket ->
+                                socket.soTimeout = 2_000
+                                val input = socket.getInputStream().bufferedReader()
+                                val request = input.readLine().orEmpty()
+                                val sync = request.startsWith("POST /api/ujian/sync ")
+                                var contentLength = 0
+                                while (true) {
+                                    val header = input.readLine()?.takeIf(String::isNotEmpty) ?: break
+                                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                        contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                                    }
+                                }
+                                repeat(contentLength.coerceIn(0, 100)) { input.read() }
+                                val body = if (sync) """{"ok":true,"seqTersimpan":1}""" else ""
+                                val status = if (sync) "200 OK" else "204 No Content"
+                                socket.getOutputStream().write(
+                                    ("HTTP/1.1 $status\r\nContent-Type: application/json\r\n" +
+                                        "Content-Length: ${body.length}\r\nConnection: close\r\n\r\n$body").toByteArray()
+                                )
+                                if (sync) received.set(request)
+                            }
+                        } catch (_: java.net.SocketTimeoutException) {
+                            if (server.isClosed) break
+                        }
+                    }
+                }
+            }.apply { isDaemon = true }
+            val url = "http://127.0.0.1:${server.localPort}/ujian/42"
+            writeAndRestoreAnswer(url)
+            worker.start()
+            awaitPageValue("""
+                (function() {
+                    if (!window.cbxTestSyncStarted) {
+                        window.cbxTestSyncStarted = true;
+                        fetch('/api/ujian/sync', { method: 'POST', body: 'simulation' })
+                            .then(function(r) { return r.ok ? r.json() : null; })
+                            .then(function(r) {
+                                if (!r || !r.ok || r.seqTersimpan !== 1) return;
+                                document.querySelector('header span').textContent = 'Terkirim ke server';
+                                window.cbxTestSyncAccepted = true;
+                            });
+                    }
+                    return window.cbxTestSyncAccepted === true;
+                })()
+            """.trimIndent())
+            assertTrue(received.get()?.startsWith("POST /api/ujian/sync ") == true)
+            awaitPageValue("JSON.parse($ExamSiteInfoProbeScript).simpan === 'Terkirim ke server'")
+        }
+    }
+
+    private fun writeAndRestoreAnswer(url: String) {
+        val offlinePage = ExamPageHtml.replace(
+            "</body>",
+            """<script>
+            var request = indexedDB.open('cbx-test-answers', 1);
+            request.onupgradeneeded = function() { request.result.createObjectStore('snapshots'); };
+            request.onsuccess = function() {
+              var db = request.result;
+              var tx = db.transaction('snapshots', 'readwrite');
+              tx.objectStore('snapshots').put('simulation', 42);
+              tx.oncomplete = function() {
+                db.close();
+                document.querySelector('header span').textContent = 'Tersimpan di perangkat \u00b7 1';
+                window.cbxTestAnswerPersisted = true;
+              };
+            };
+            </script></body>"""
+        )
+        probe(url, offlinePage)
+        awaitPageValue("window.cbxTestAnswerPersisted === true")
+        awaitPageValue("JSON.parse($ExamSiteInfoProbeScript).simpan === 'Tersimpan di perangkat'")
+
+        val recoveryPage = ExamPageHtml.replace("Offline · 3", "Menyimpan…").replace(
+            "</body>",
+            """<script>
+            var request = indexedDB.open('cbx-test-answers', 1);
+            request.onsuccess = function() {
+              var db = request.result;
+              var tx = db.transaction('snapshots', 'readonly');
+              var answer = tx.objectStore('snapshots').get(42);
+              tx.oncomplete = function() { db.close(); window.cbxTestAnswerRestored = answer.result === 'simulation'; };
+            };
+            </script></body>"""
+        )
+        assertEquals("Menyimpan", probe(url, recoveryPage)?.simpan)
+        awaitPageValue("window.cbxTestAnswerRestored === true")
+    }
+
+    private fun awaitPageValue(expression: String) {
+        repeat(60) {
+            val answer = AtomicReference<String?>()
+            val answered = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                webView!!.evaluateJavascript(expression) { value ->
+                    answer.set(value)
+                    answered.countDown()
+                }
+            }
+            assertTrue(answered.await(10, TimeUnit.SECONDS))
+            if (answer.get() == "true") return
+            Thread.sleep(200)
+        }
+        throw AssertionError("The simulated portal did not report the expected storage state")
+    }
+
     private fun probe(url: String, html: String, reuse: Boolean = false): ExamSiteInfo? {
         val loaded = CountDownLatch(1)
         val result = AtomicReference<String?>()
         val answered = CountDownLatch(1)
         instrumentation.runOnMainSync {
-            val view = webView.takeIf { reuse } ?: WebView(instrumentation.targetContext).also { created ->
-                webView?.destroy()
+            val view = webView.takeIf { reuse } ?: SecureExamWebView(instrumentation.targetContext).also { created ->
+                (webView as? SecureExamWebView)?.let(::destroyExamWebViewInstance)
                 webView = created
                 created.settings.javaScriptEnabled = true
                 created.settings.domStorageEnabled = true

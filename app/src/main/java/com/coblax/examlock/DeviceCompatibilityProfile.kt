@@ -142,6 +142,8 @@ internal fun resolveDeviceCompatibilityProfile(
         } else {
             DefaultScreenPinningLostConfirmWindowMillis
         },
+        // "Partially obscured" means any foreign window anywhere on screen (sidebar handles,
+        // screen dimmers, edge panels), not over the touch: logged only (owner decision).
         partialObscuredWebViewPolicy = OverlayPartialObscuredPolicy.WarnAndAllow,
         manualFirstGeofenceEditor = lowRamProfile.severe || samsungLegacyTablet,
         useLightweightPreparationUi = lowRamProfile.enabled

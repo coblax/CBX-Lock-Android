@@ -91,7 +91,9 @@ jbyteArray NativeEncryptQrPayload(JNIEnv* env, jclass, jbyteArray plaintext) {
 }
 
 jbyteArray NativeDecryptQrPayload(JNIEnv* env, jclass, jbyteArray packed) {
-    return VectorToJByteArray(env, DecryptQrPayloadNative(env, JByteArrayToVector(env, packed)));
+    auto plaintext = DecryptQrPayloadNative(env, JByteArrayToVector(env, packed));
+    if (env->ExceptionCheck()) return nullptr;
+    return VectorToJByteArray(env, plaintext);
 }
 
 jobject NativeBuildClipboardSnapshotCore(JNIEnv* env, jclass, jint mode, jobjectArray items) {
@@ -217,6 +219,7 @@ std::vector<uint8_t> JByteArrayToVector(JNIEnv* env, jbyteArray array) {
 }
 
 jbyteArray VectorToJByteArray(JNIEnv* env, const std::vector<uint8_t>& values) {
+    if (env->ExceptionCheck()) return nullptr;
     jbyteArray array = env->NewByteArray(static_cast<jsize>(values.size()));
     if (array == nullptr || values.empty()) {
         return array;

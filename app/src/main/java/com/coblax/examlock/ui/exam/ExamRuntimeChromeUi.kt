@@ -141,6 +141,7 @@ private fun BoxScope.ExamRuntimeChromeContent(
                     modifier = Modifier.align(Alignment.Center),
                     stallAttempt = state.stallAttempt,
                     stallReport = state.stallReport,
+                    onSendHelp = actions.onRequestStallHelp,
                     onRestartApp = actions.onRestartApp
                 )
             }

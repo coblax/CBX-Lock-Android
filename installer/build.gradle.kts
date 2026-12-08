@@ -133,6 +133,8 @@ abstract class BundleCbxApkTask : DefaultTask() {
 
 val bundleCbxApk = tasks.register<BundleCbxApkTask>("bundleCbxApk") {
     dependsOn(":app:assembleRelease")
+    val signer = officialCertSha256
+    doFirst { require(signer.matches(Regex("[0-9A-F]{64}"))) { "Missing official CBX signing fingerprint" } }
     cbxApk.set(rootProject.layout.projectDirectory.file("app/build/outputs/apk/release/app-release.apk"))
     versionCode.set(cbxVersionCode)
     versionName.set(cbxVersionName)

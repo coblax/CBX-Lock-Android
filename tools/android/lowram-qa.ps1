@@ -3,7 +3,7 @@ param(
     [string]$ParseExistingPath = "",
     [string]$Serial = "",
     [string]$ApkPath = "",
-    [string]$Package = "com.example.coblaxexamlock",
+    [string]$Package = "com.coblax.examlock",
     [string]$OutDir = "",
     [ValidateSet("debug", "lowRamQa", "release")]
     [string]$Variant = "debug",
@@ -165,6 +165,7 @@ function Invoke-LowRamFlow(
     )
     $events.Add("open_preparation=$openedPreparation")
     Start-Sleep -Seconds 5
+    Write-ExamMemorySample $adb $serial $packageName $outDir "preparation"
 
     if ($flow -eq "Preparation") {
         Write-TextFile (Join-Path $outDir "flow.txt") $events
@@ -180,6 +181,7 @@ function Invoke-LowRamFlow(
     )
     $events.Add("start_exam=$startedExam")
     Start-Sleep -Seconds 8
+    Write-ExamMemorySample $adb $serial $packageName $outDir "exam-entry"
 
     if ($flow -eq "Full") {
         $exitTapped = Invoke-TapByText $adb $serial $outDir "ui-runtime.xml" @(
@@ -312,6 +314,48 @@ function Parse-MeminfoSummary($lines) {
         privateDirtyKb = $null
         privateCleanKb = $null
         swapPssDirtyKb = $null
+    }
+}
+
+function Write-ExamMemorySample(
+    [string]$adb,
+    [string]$serial,
+    [string]$packageName,
+    [string]$outDir,
+    [string]$phase
+) {
+    try {
+        $hostInfo = Invoke-Adb $adb $serial @("shell", "dumpsys", "meminfo", $packageName)
+        $hostPss = (Parse-MeminfoSummary $hostInfo).totalPssKb
+        # Ask Android for processes associated with this package. A global WebView
+        # process search can accidentally count a different application's renderer.
+        $records = Invoke-Adb $adb $serial @("shell", "dumpsys", "activity", "processes", $packageName)
+        $rendererPids = @($records | ForEach-Object {
+            if ("$_" -match 'Isolated\s+#\d+:\s+ProcessRecord\{\S+\s+(\d+):\S*SandboxedProcessService') {
+                $Matches[1]
+            }
+        } | Sort-Object -Unique)
+        $renderers = @(foreach ($rendererPid in $rendererPids) {
+            try {
+                $rendererInfo = Invoke-Adb $adb $serial @("shell", "dumpsys", "meminfo", $rendererPid)
+                [ordered]@{
+                    pid = [int]$rendererPid
+                    pssKb = (Parse-MeminfoSummary $rendererInfo).totalPssKb
+                }
+            } catch {
+                # A renderer may have stopped while the samples were being taken.
+                [ordered]@{ pid = [int]$rendererPid; pssKb = $null }
+            }
+        })
+        $sample = [ordered]@{
+            phase = $phase
+            hostPssKb = $hostPss
+            renderers = $renderers
+            rendererStatus = if ($rendererPids.Count) { "identified" } else { "not_identified" }
+        }
+        Write-TextFile (Join-Path $outDir "memory-$phase.json") ($sample | ConvertTo-Json -Depth 4)
+    } catch {
+        Write-Warning "Could not collect the $phase memory sample: $($_.Exception.Message)"
     }
 }
 
@@ -1198,6 +1242,7 @@ if ($TraceStartup) {
 $component = Resolve-LaunchComponent $adb $Serial $Package
 $startLines = Invoke-Adb $adb $Serial @("shell", "am", "start", "-W", "-n", $component)
 Write-TextFile (Join-Path $OutDir "am-start-W.txt") $startLines
+Write-ExamMemorySample $adb $Serial $Package $OutDir "home"
 
 $effectiveIdleSeconds = if ($Flow -eq "Full" -and $IdleSeconds -lt 60) { 60 } else { $IdleSeconds }
 Invoke-LowRamFlow $adb $Serial $Package $Flow $OutDir
@@ -1224,6 +1269,7 @@ Invoke-Adb $adb $Serial @("shell", "pidof", "-s", $Package) |
 
 $meminfoLines = Invoke-Adb $adb $Serial @("shell", "dumpsys", "meminfo", $Package)
 Write-TextFile (Join-Path $OutDir "meminfo-home.txt") $meminfoLines
+Write-ExamMemorySample $adb $Serial $Package $OutDir "after-idle"
 
 Invoke-Adb $adb $Serial @("shell", "dumpsys", "meminfo", "--local", $Package) |
     Out-File -FilePath (Join-Path $OutDir "meminfo-local-home.txt") -Encoding utf8

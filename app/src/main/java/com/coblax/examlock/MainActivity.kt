@@ -40,6 +40,7 @@ import com.coblax.examlock.persistence.readSavedUiLanguage
 import com.coblax.examlock.platform.openExternalUrl
 import com.coblax.examlock.ui.app.AppContent
 import com.coblax.examlock.ui.app.applyLowRamRuntimeDetectorBudget
+import com.coblax.examlock.ui.theme.AppMaxFontScale
 import com.coblax.examlock.ui.theme.LocalWindowSizeClass
 
 class MainActivity : ComponentActivity() {
@@ -52,6 +53,18 @@ class MainActivity : ComponentActivity() {
     private var pendingNativeHomeAction: String? = null
     private var nativeSecretTapCount = 0
     private var nativeLastSecretTapAt = 0L
+
+    /**
+     * Caps the phone's text size at [AppMaxFontScale] for this activity: Compose, its dialogs and
+     * the low-RAM View home all read it from here. A font size change recreates the activity
+     * (fontScale is not in configChanges), so the cap follows. The WebView page is not affected.
+     */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(newBase)
+        if (newBase.resources.configuration.fontScale > AppMaxFontScale) {
+            applyOverrideConfiguration(Configuration().apply { fontScale = AppMaxFontScale })
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark("activity_on_create_start")
@@ -515,6 +528,7 @@ class MainActivity : ComponentActivity() {
             root.setPadding(dp(16) + bars.left, dp(12) + bars.top, dp(16) + bars.right, dp(12) + bars.bottom)
             insets
         }
+        applyBundledFont(scroll)
         setContentView(scroll)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !isDarkThemeActive()
@@ -574,7 +588,13 @@ class MainActivity : ComponentActivity() {
             Triple(
                 t("Developer", "Pengembang"),
                 "coblax",
-                View.OnClickListener { openExternalUrl(this, DeveloperGithubUrl) }
+                View.OnClickListener {
+                    if (com.coblax.examlock.persistence.UserAgeSession.allowsExternalServices) {
+                        openExternalUrl(this, DeveloperGithubUrl)
+                    } else {
+                        startComposeContent()
+                    }
+                }
             )
         )
         cells.forEachIndexed { index, (caption, value, onClick) ->
@@ -626,6 +646,23 @@ class MainActivity : ComponentActivity() {
             )
         }
         return panel
+    }
+
+    /** The low-RAM home is plain Views: its text gets the bundled Roboto too, bold kept where set. */
+    private fun applyBundledFont(view: View) {
+        val regular = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(this, R.font.roboto_regular)
+        }.getOrNull() ?: return
+        val bold = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(this, R.font.roboto_bold)
+        }.getOrNull() ?: regular
+        fun walk(v: View) {
+            when (v) {
+                is TextView -> v.typeface = if (v.typeface?.isBold == true) bold else regular
+                is android.view.ViewGroup -> for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(view)
     }
 
     private fun createNativeSettingsButton(): View {

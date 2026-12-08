@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -449,6 +451,31 @@ class ExamRuntimeChromeUiTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.runOnIdle { assertEquals(1, refreshCount) }
+    }
+
+    @Test
+    fun stallCardOffersTelegramHelpOnlyWhenDiagnosticsAreOn() {
+        var enabled by androidx.compose.runtime.mutableStateOf(false)
+        var asked = 0
+        composeRule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.coblax.examlock.ui.LocalTelegramDiagnosticsEnabled provides enabled,
+                com.coblax.examlock.i18n.LocalUiLanguage provides com.coblax.examlock.model.UiLanguage.Indonesian
+            ) {
+                COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
+                    ExamRuntimeChrome(
+                        state = chromeState().copy(webViewErrorMessage = "Halaman macet", stallAttempt = 1),
+                        actions = chromeActions().copy(onRequestStallHelp = { asked += 1 }),
+                        webViewLayer = { Box(Modifier.fillMaxSize().testTag(WebViewTag)) }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Kirim bantuan via Telegram").assertDoesNotExist()
+        composeRule.runOnIdle { enabled = true }
+        composeRule.onNodeWithText("Kirim bantuan via Telegram").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, asked) }
     }
 
     @Test

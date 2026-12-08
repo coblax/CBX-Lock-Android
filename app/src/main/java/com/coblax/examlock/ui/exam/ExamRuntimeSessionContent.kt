@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.coblax.examlock.AlarmAcknowledgePayload
@@ -20,14 +19,11 @@ import com.coblax.examlock.model.effectiveExamUserAgent
 import com.coblax.examlock.model.NetworkReadinessStatus
 import com.coblax.examlock.openVpnSettings
 import com.coblax.examlock.parseExamParticipantContext
-import com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore
 import com.coblax.examlock.PreviousExamSessionBreadcrumbCodes
 import com.coblax.examlock.PreviousExamSessionBreadcrumbStore
 import com.coblax.examlock.runtime.CbxReportHub
 import com.coblax.examlock.runtime.CbxReportRealConditions
-import com.coblax.examlock.runtime.TelegramMessageQueueHolder
 import com.coblax.examlock.runtime.cbxReportBypassedActive
-import com.coblax.examlock.ui.dialog.TelegramAuditProminentDisclosureDialog
 import com.coblax.examlock.VpnBypassState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -235,7 +231,6 @@ internal fun ExamRuntimeSessionContent(
     val onExit = core.onExit
     val webViewCompatibilityStatus = core.webViewCompatibilityStatus
     val lastTrustedRuntimeChromeActionElapsedMsState = core.lastTrustedRuntimeChromeActionElapsedMsState
-    val nativeExamFullscreenActive = core.nativeExamFullscreenActive
     val networkReadinessStatus = core.networkReadinessStatus
     val lowRamProfile = core.lowRamProfile
     val payload = core.payload
@@ -459,9 +454,12 @@ internal fun ExamRuntimeSessionContent(
 
     fun handleExportExamDiagnostics(source: String) = diagnosticExportOps.export(source)
 
-    var showStartExamAuditDisclosure by rememberSaveable { mutableStateOf(false) }
-
-    fun proceedStartExam() {
+    fun handleStartExam() {
+        if (flowUiState.startExamPreflight.visible.value ||
+            flowUiState.webViewSessionResetInFlight.value ||
+            flowUiState.lockTaskRequestPending.value ||
+            flowUiState.geofenceStartValidationInFlight.value
+        ) return
         startExamController.showStartExamPreflight()
         writePreviousSessionBreadcrumb(
             code = PreviousExamSessionBreadcrumbCodes.StartPressed,
@@ -472,28 +470,6 @@ internal fun ExamRuntimeSessionContent(
         }
     }
 
-    fun handleStartExam() {
-        if (
-            showStartExamAuditDisclosure ||
-            flowUiState.startExamPreflight.visible.value ||
-            flowUiState.webViewSessionResetInFlight.value ||
-            flowUiState.lockTaskRequestPending.value ||
-            flowUiState.geofenceStartValidationInFlight.value
-        ) {
-            return
-        }
-        if (TelegramDiagnosticsConsentStore.isRemoteReportingConfigured(context) &&
-            !TelegramDiagnosticsConsentStore.hasAuditDecision(context)
-        ) {
-            showStartExamAuditDisclosure = true
-            recordAction(
-                code = "TELEGRAM_AUDIT_DISCLOSURE_SHOWN",
-                details = "trigger=start_exam"
-            )
-            return
-        }
-        proceedStartExam()
-    }
     val footerShieldStatus = resolveExamFooterShieldStatus(
         examGuardArmed = examGuardArmed,
         bypassKeyboardPolicy = bypassKeyboardPolicy,
@@ -605,6 +581,7 @@ internal fun ExamRuntimeSessionContent(
         sendBuiltInKeyboardBackspace = { sendBuiltInKeyboardBackspace() },
         sendBuiltInKeyboardEnter = { sendBuiltInKeyboardEnter() },
         dismissBuiltInKeyboard = { dismissBuiltInKeyboard() },
+        requestStallHelp = { handleRequestSectionReport(DiagnosticSection.Network) },
         toggleBuiltInKeyboardShift = {
             builtInKeyboardShiftEnabled = !builtInKeyboardShiftEnabled
         },
@@ -653,6 +630,7 @@ internal fun ExamRuntimeSessionContent(
         exitSessionClearInFlight = exitSessionClearInFlight
     )
     val runtimeDialogsActions = buildRuntimeDialogsActionsForSession(
+        recoveryScope = remember(payload) { com.coblax.examlock.persistence.recoveryScope(payload) },
         context = context,
         componentActivity = componentActivity,
         flowUiState = flowUiState,
@@ -679,7 +657,6 @@ internal fun ExamRuntimeSessionContent(
         currentNetworkEventDetails = { trigger, status, extraContext -> currentNetworkEventDetails(trigger, status, extraContext) },
         openVpnSettings = { handleOpenVpnSettings() },
         refreshVpnStatus = { trigger -> launchNetworkManualRefresh(trigger) },
-        requestSectionReport = { section -> handleRequestSectionReport(section) },
         refreshBluetoothSecurity = { triggerViolation -> refreshBluetoothSecurity(triggerViolation) },
         clearExamSessionOnExit = { reason, waitForResult ->
             clearExamSessionOnExit(reason = reason, waitForResult = waitForResult)
@@ -904,7 +881,6 @@ internal fun ExamRuntimeSessionContent(
         examAppKey = examAppKey,
         fullScreenContainer = fullScreenContainer,
         fullScreenCustomView = fullScreenCustomView,
-        nativeExamFullscreenActive = nativeExamFullscreenActive,
         runtimeDialogsState = runtimeDialogsState,
         runtimeDialogsActions = runtimeDialogsActions,
         pendingSection = pendingSection,
@@ -924,39 +900,10 @@ internal fun ExamRuntimeSessionContent(
         onOpenStaticSecurityAppSettings = { handleOpenAppSettings() },
         onOpenStaticSecurityCastSettings = { handleOpenCastSettings() },
         onRefreshStaticSecurityStatus = { handleRefreshPreparationStatus() },
-        onSendStaticSecurityReport = { section ->
-            if (TelegramDiagnosticsConsentStore.isConsentGranted(context)) {
-                launchTelegramSectionReport(section)
-            } else {
-                handleRequestSectionReport(section)
-            }
-        },
+        onSendStaticSecurityReport = { section -> handleRequestSectionReport(section) },
         onRefreshNetworkStatus = preparationActions.onRefreshNetworkStatus,
         onOpenAppPermissionSettings = { handleOpenAppPermissionSettings() },
         onCancelPinningActivation = { flowUiState.pinningActivationCancelRequested.value = true },
         modifier = modifier
     )
-    if (showStartExamAuditDisclosure) {
-        TelegramAuditProminentDisclosureDialog(
-            onAgree = {
-                TelegramDiagnosticsConsentStore.grantConsent(context)
-                TelegramMessageQueueHolder.initialize(context)
-                showStartExamAuditDisclosure = false
-                recordAction(
-                    code = "TELEGRAM_AUDIT_DISCLOSURE_ACCEPTED",
-                    details = "trigger=start_exam"
-                )
-                proceedStartExam()
-            },
-            onDecline = {
-                TelegramDiagnosticsConsentStore.continueWithLocalAudit(context)
-                showStartExamAuditDisclosure = false
-                recordAction(
-                    code = "TELEGRAM_AUDIT_DISCLOSURE_DECLINED",
-                    details = "trigger=start_exam"
-                )
-                proceedStartExam()
-            }
-        )
-    }
 }

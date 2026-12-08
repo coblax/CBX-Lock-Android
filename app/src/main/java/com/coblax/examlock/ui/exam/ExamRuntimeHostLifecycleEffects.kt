@@ -100,8 +100,7 @@ internal fun RuntimeHostActivityLifecycleEffect(
                 if (
                     activity === hostActivity &&
                     appSwitchRuntimeMonitoringActive &&
-                    currentAppSwitchSuppressionReason() == null &&
-                    !accessibilityGuardFallbackActiveState.value
+                    currentAppSwitchSuppressionReason() == null
                 ) {
                     adminUiState.appSwitchLifecycleResumePending.value = true
                 }
@@ -158,6 +157,7 @@ internal fun RuntimeHostActivityLifecycleEffect(
                             currentViolationCount,
                             violation.violationCount.coerceAtLeast(1)
                         )
+                        val firstSignal = !securityUiState.pendingForcedExitViolation.value
                         securityUiState.pendingForcedExitViolation.value = true
                         securityUiState.showForcedExitAlarm.value = true
                         accessibilityGuardLastReasonState.value = violation.reason
@@ -165,15 +165,15 @@ internal fun RuntimeHostActivityLifecycleEffect(
                         accessibilityGuardLastEventTypeState.value = violation.eventType
                         accessibilityGuardLastDetectedAtState.value = violation.detectedAt
                         accessibilityGuardAlarmSeverityState.value = violation.severity.name
-                        adminUiState.lastAppSwitchTrigger.value =
-                            AppSwitchSignal.AccessibilityGuard.diagnosticLabel()
-                        adminUiState.lastAppSwitchAt.value =
-                            violation.detectedAt ?: diagnosticTimestamp()
                         val details = buildAccessibilityGuardViolationDetails(
                             currentAppSwitchEventDetails(AppSwitchSignal.AccessibilityGuard),
                             violation
                         )
-                        adminUiState.lastAppSwitchContext.value = details
+                        if (firstSignal) {
+                            adminUiState.lastAppSwitchTrigger.value = AppSwitchSignal.AccessibilityGuard.diagnosticLabel()
+                            adminUiState.lastAppSwitchAt.value = violation.detectedAt ?: diagnosticTimestamp()
+                            adminUiState.lastAppSwitchContext.value = details
+                        }
                         recordAction(
                             accessibilityGuardEventCodeForReason(violation.reason),
                             details,
@@ -192,13 +192,12 @@ internal fun RuntimeHostActivityLifecycleEffect(
                     examGuardArmed &&
                     appSwitchRuntimeMonitoringActive &&
                     adminUiState.appSwitchLifecycleResumePending.value &&
-                    !securityUiState.pendingForcedExitViolation.value &&
-                    !accessibilityGuardFallbackActiveState.value
+                    !securityUiState.pendingForcedExitViolation.value
                 ) {
                     recordAppSwitchEvent(
-                        "APP_SWITCH_DETECTED",
+                        com.coblax.examlock.AppSwitchVisibilityInterruptedCode,
                         AppSwitchSignal.LifecycleResumeFallback,
-                        DiagnosticEventLevel.SECURITY
+                        DiagnosticEventLevel.WARNING
                     )
                     securityUiState.forcedExitViolationCount.intValue += 1
                     securityUiState.pendingForcedExitViolation.value = true
@@ -239,6 +238,10 @@ internal fun RuntimeHostActivityLifecycleEffect(
                         }
 
                         val resumedSnapshot = readClipboardSnapshotLite(context)
+                        if (resumedSnapshot.readErrorOccurred) {
+                            clipboardUiState.lastClipboardDecision.value = "resume_read_unavailable"
+                            return@Runnable
+                        }
                         if (
                             resumedSnapshot.semanticSignature == preBackgroundSemanticSignature ||
                             resumedSnapshot.decisionFingerprint == preBackgroundFingerprint
@@ -276,6 +279,10 @@ internal fun RuntimeHostActivityLifecycleEffect(
                                 }
 
                                 val confirmedSnapshot = readClipboardSnapshotLite(context)
+                                if (confirmedSnapshot.readErrorOccurred) {
+                                    clipboardUiState.lastClipboardDecision.value = "confirm_read_unavailable"
+                                    return@Runnable
+                                }
                                 val returnedToBaseline =
                                     confirmedSnapshot.semanticSignature == preBackgroundSemanticSignature ||
                                         confirmedSnapshot.decisionFingerprint == preBackgroundFingerprint
@@ -356,10 +363,10 @@ internal fun RuntimeHostActivityLifecycleEffect(
                     clipboardUiState.clipboardPreBackgroundSemanticSignature.value = null
                 }
 
-                if (securityUiState.pendingForcedExitViolation.value) {
-                    recordAppSwitchEvent(
+                if (securityUiState.pendingForcedExitViolation.value && !securityUiState.showForcedExitAlarm.value) {
+                    recordAction(
                         "APP_SWITCH_RESUME_AFTER_LEAVE",
-                        AppSwitchSignal.ResumeAfterLeave,
+                        currentAppSwitchEventDetails(AppSwitchSignal.ResumeAfterLeave),
                         DiagnosticEventLevel.INFO
                     )
                     securityUiState.showForcedExitAlarm.value = true

@@ -40,12 +40,14 @@ class TelegramDestinationEditorUiTest {
     private val store = TelegramDestinationStore(context, "telegram_ui_test_$suffix.bin", alias)
 
     @After fun cleanup() {
+        com.coblax.examlock.AdminAuthSession.clear()
         UserAgeSession.reset(context)
         store.restoreDefault()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
     }
 
     @Test fun tokenIsHiddenAndOnlyTheExplicitSavePersistsIt() {
+        com.coblax.examlock.AdminAuthSession.issueForTests()
         UserAgeSession.select(context, UserAgeGroup.Under13)
         composeRule.setContent {
             COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {

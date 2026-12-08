@@ -83,17 +83,27 @@ internal suspend fun prepareCleanExamWebViewSessionForStart(
     uiLanguage: UiLanguage,
     recordAction: (String, String, DiagnosticEventLevel) -> Unit,
     onRecoveryStateIdle: () -> Unit,
+    recoveryScope: String = "",
+    keepStorageForRendererRetry: Boolean = false,
+    onRestartRecoveryAccepted: () -> Unit = onRecoveryStateIdle,
     onResetProgress: ((ExamWebViewSessionResetStep) -> Unit)? = null
 ): Boolean {
     if (flowUiState.webViewSessionResetInFlight.value) {
         return false
     }
 
-    // Right after a stall restart the same student resumes: keep login, device id and
-    // unsent answers (ExamStallLogStore.markKeepWebViewSession). Once, then wiped as usual.
-    if (com.coblax.examlock.persistence.ExamStallLogStore.takeKeepWebViewSession(context, System.currentTimeMillis())) {
+    // A renderer retry stays on the same exam route. Survive a cancelled Start or pinning
+    // attempt without losing the session's cookies, device ID and IndexedDB.
+    if (keepStorageForRendererRetry) {
+        recordAction("WEBVIEW_SESSION_KEPT_AFTER_RENDERER_STOP", "-", DiagnosticEventLevel.INFO)
+        return true
+    }
+
+    // Restart recovery requires the one-time code. Keep the recovered session if
+    // preflight is cancelled before the student gets back to a pinned exam.
+    if (com.coblax.examlock.persistence.ExamStallLogStore.takeKeepWebViewSession(context, System.currentTimeMillis(), recoveryScope)) {
         recordAction("WEBVIEW_SESSION_KEPT_AFTER_RESTART", "-", DiagnosticEventLevel.INFO)
-        onRecoveryStateIdle()
+        onRestartRecoveryAccepted()
         return true
     }
 

@@ -324,8 +324,6 @@ internal fun PreparationDeviceIntegritySection(
                 bypass.bypassAdb -> tr("Bypass enabled", "Bypass aktif")
                 device.adbInspection.developerOptionsEnabled && device.adbInspection.adbEnabled ->
                     tr("Developer mode and USB debugging are enabled", "Mode developer dan USB debugging aktif")
-                device.adbInspection.developerOptionsEnabled ->
-                    tr("Developer mode is enabled", "Mode developer aktif")
                 device.adbInspection.adbEnabled && device.adbInspection.wirelessAdbEnabled ->
                     tr("USB debugging and wireless debugging are enabled", "USB debugging dan wireless debugging aktif")
                 device.adbInspection.adbEnabled -> tr("USB debugging is enabled", "USB debugging aktif")
@@ -333,6 +331,10 @@ internal fun PreparationDeviceIntegritySection(
                 device.adbInspection.insecureSystemProperty -> tr(
                     "ADB security property is unsafe",
                     "Properti keamanan ADB tidak aman"
+                )
+                device.adbInspection.developerOptionsEnabled -> tr(
+                    "Developer mode on (allowed), debugging off",
+                    "Mode developer aktif (diizinkan), debugging mati"
                 )
                 else -> tr("Disabled", "Nonaktif")
             },
@@ -663,15 +665,15 @@ internal fun PreparationRuntimeStaticSecuritySection(
             value = when {
                 bypass.bypassScreenRecorder -> tr("Bypass enabled", "Bypass aktif")
                 runtimeSecurity.screenRecorderPackages.isNotEmpty() -> tr(
-                    "Detected: ${runtimeSecurity.screenRecorderPackages.size} app(s)",
-                    "Terdeteksi: ${runtimeSecurity.screenRecorderPackages.size} aplikasi"
+                    "Installed: ${runtimeSecurity.screenRecorderPackages.size} app(s), allowed",
+                    "Terpasang: ${runtimeSecurity.screenRecorderPackages.size} aplikasi, diizinkan"
                 )
                 else -> tr("No screen recorder apps detected", "Tidak ada app screen recorder terdeteksi")
             },
             detail = text.screenRecorderDetail,
             status = when {
                 bypass.bypassScreenRecorder -> tr("Bypassed", "Dibypass")
-                runtimeSecurity.screenRecorderPackages.isNotEmpty() -> tr("Not Ready", "Belum Siap")
+                runtimeSecurity.screenRecorderPackages.isNotEmpty() -> tr("Warning", "Peringatan")
                 else -> tr("Ready", "Siap")
             },
             onSendTelegram = { onRequestSectionReport(DiagnosticSection.ScreenRecorder) },

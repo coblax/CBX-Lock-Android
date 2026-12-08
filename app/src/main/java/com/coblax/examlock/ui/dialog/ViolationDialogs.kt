@@ -39,7 +39,6 @@ import com.coblax.examlock.runtime.buildDisplayMirrorRuntimeEvidence
 import com.coblax.examlock.runtime.buildMultiWindowRuntimeEvidence
 import com.coblax.examlock.runtime.buildScreenRecorderRuntimeEvidence
 import com.coblax.examlock.runtime.buildVpnRuntimeEvidence
-import com.coblax.examlock.ui.LocalTelegramDiagnosticsEnabled
 import com.coblax.examlock.ui.geofence.summarizeCircleCenters
 import com.coblax.examlock.ui.theme.UiStatusTone
 import java.util.Locale
@@ -231,8 +230,7 @@ internal fun VpnDetectedDialog(
     bypassActive: Boolean,
     bypassTampered: Boolean,
     onOpenVpnSettings: () -> Unit,
-    onRefreshStatus: () -> Unit,
-    onSendReport: () -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     AppAlertDialog(
         tone = UiStatusTone.Danger,
@@ -258,12 +256,7 @@ internal fun VpnDetectedDialog(
             )
         ),
         primaryAction = AppAlertAction(tr("Open VPN settings", "Buka setelan VPN"), onOpenVpnSettings),
-        secondaryActions = buildList {
-            add(AppAlertAction(tr("Check again", "Cek ulang"), onRefreshStatus))
-            if (LocalTelegramDiagnosticsEnabled.current) {
-                add(AppAlertAction(tr("Send network report", "Kirim report jaringan"), onSendReport))
-            }
-        }
+        secondaryActions = listOf(AppAlertAction(tr("Check again", "Cek ulang"), onRefreshStatus))
     )
 }
 
@@ -536,12 +529,9 @@ private fun RuntimeStaticSecurityDialog(
     nextStep: String,
     primaryActionLabel: String?,
     onPrimaryAction: (() -> Unit)?,
-    onRefreshStatus: () -> Unit,
-    onSendReport: () -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     val refresh = AppAlertAction(tr("Check again", "Cek ulang"), onRefreshStatus)
-    val report = AppAlertAction(tr("Send report", "Kirim report"), onSendReport)
-        .takeIf { LocalTelegramDiagnosticsEnabled.current }
     val primary = if (primaryActionLabel != null && onPrimaryAction != null) {
         AppAlertAction(primaryActionLabel, onPrimaryAction)
     } else {
@@ -555,7 +545,7 @@ private fun RuntimeStaticSecurityDialog(
         nextStep = nextStep,
         details = listOf(AppAlertDetail(tr("Evidence", "Bukti"), detail)),
         primaryAction = primary,
-        secondaryActions = listOfNotNull(refresh.takeIf { primary !== refresh }, report)
+        secondaryActions = listOfNotNull(refresh.takeIf { primary !== refresh })
     )
 }
 
@@ -564,28 +554,26 @@ internal fun ScreenRecorderRuntimeViolationDialog(
     packages: List<String>,
     violationCount: Int,
     onOpenAppSettings: () -> Unit,
-    onRefreshStatus: () -> Unit,
-    onSendReport: () -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     RuntimeStaticSecurityDialog(
         icon = Icons.Rounded.Videocam,
-        title = tr("Screen recorder detected", "Perekam layar terdeteksi"),
+        title = tr("Screen is being recorded", "Layar sedang direkam"),
         message = tr(
-            "A screen recorder app is present while the exam is running.",
-            "Aplikasi perekam layar terdeteksi saat ujian berjalan."
+            "The exam screen is being recorded while the exam is running.",
+            "Layar ujian sedang direkam saat ujian berjalan."
         ),
         detail = buildScreenRecorderRuntimeEvidence(
             packages = packages,
             violationCount = violationCount
         ),
         nextStep = tr(
-            "Open App settings, disable or uninstall the recorder, then tap Check again.",
-            "Buka Setelan App, nonaktifkan atau hapus aplikasi perekam, lalu ketuk Cek ulang."
+            "Stop the screen recording. If it keeps going, open App settings and force stop the recorder app. This message closes by itself once recording stops.",
+            "Hentikan perekaman layar. Bila tetap berjalan, buka Setelan App lalu paksa berhenti aplikasi perekamnya. Pesan ini tertutup sendiri setelah perekaman berhenti."
         ),
         primaryActionLabel = tr("Open App settings", "Buka setelan App"),
         onPrimaryAction = onOpenAppSettings,
-        onRefreshStatus = onRefreshStatus,
-        onSendReport = onSendReport
+        onRefreshStatus = onRefreshStatus
     )
 }
 
@@ -595,8 +583,7 @@ internal fun DisplayMirrorRuntimeViolationDialog(
     externalDisplayInfoList: List<ExternalDisplayInfo>,
     violationCount: Int,
     onOpenCastSettings: () -> Unit,
-    onRefreshStatus: () -> Unit,
-    onSendReport: () -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     RuntimeStaticSecurityDialog(
         icon = Icons.Rounded.ScreenShare,
@@ -616,8 +603,7 @@ internal fun DisplayMirrorRuntimeViolationDialog(
         ),
         primaryActionLabel = tr("Open Cast settings", "Buka setelan Cast"),
         onPrimaryAction = onOpenCastSettings,
-        onRefreshStatus = onRefreshStatus,
-        onSendReport = onSendReport
+        onRefreshStatus = onRefreshStatus
     )
 }
 
@@ -626,8 +612,7 @@ internal fun MultiWindowRuntimeViolationDialog(
     modeInfo: MultiWindowModeInfo,
     runtimeDetected: Boolean,
     violationCount: Int,
-    onRefreshStatus: () -> Unit,
-    onSendReport: () -> Unit
+    onRefreshStatus: () -> Unit
 ) {
     RuntimeStaticSecurityDialog(
         icon = Icons.Rounded.VerticalSplit,
@@ -647,8 +632,7 @@ internal fun MultiWindowRuntimeViolationDialog(
         ),
         primaryActionLabel = null,
         onPrimaryAction = null,
-        onRefreshStatus = onRefreshStatus,
-        onSendReport = onSendReport
+        onRefreshStatus = onRefreshStatus
     )
 }
 
@@ -696,7 +680,6 @@ internal data class ExamRuntimeDialogsActions(
     val onAcknowledgeOffline: () -> Unit,
     val onOpenVpnSettings: () -> Unit,
     val onRefreshVpnStatus: () -> Unit,
-    val onSendVpnReport: () -> Unit,
     val onAcknowledgeNetworkUnstable: () -> Unit,
     val onAcknowledgeGeofence: () -> Unit,
     val onAcknowledgeFakeLocation: () -> Unit,
@@ -753,8 +736,7 @@ internal fun ExamRuntimeDialogsHost(
             bypassActive = state.vpnBypassActive,
             bypassTampered = state.vpnBypassTampered,
             onOpenVpnSettings = actions.onOpenVpnSettings,
-            onRefreshStatus = actions.onRefreshVpnStatus,
-            onSendReport = actions.onSendVpnReport
+            onRefreshStatus = actions.onRefreshVpnStatus
         )
     }
 
@@ -818,12 +800,17 @@ internal fun SecurityViolationDialog(
     lastContext: String?,
     onAcknowledge: () -> Unit
 ) {
+    val visibilityOnly = lastTrigger == "lifecycle_resume_fallback"
     AppAlertDialog(
         tone = UiStatusTone.Danger,
         icon = Icons.Rounded.GppBad,
-        title = tr("You left the exam screen", "Anda keluar dari layar ujian"),
+        title = if (visibilityOnly) tr("Exam screen interrupted", "Layar ujian sempat tertutup")
+            else tr("You left the exam screen", "Anda keluar dari layar ujian"),
         badge = violationBadge(violationCount),
-        message = tr(
+        message = if (visibilityOnly) tr(
+            "The exam screen became hidden and then returned. The cause could not be determined.",
+            "Layar ujian sempat tidak terlihat lalu aktif kembali. Penyebabnya belum diketahui."
+        ) else tr(
             "The app detected that you left the exam screen or the app lost focus.",
             "Aplikasi mendeteksi Anda meninggalkan layar ujian atau aplikasi kehilangan fokus."
         ),

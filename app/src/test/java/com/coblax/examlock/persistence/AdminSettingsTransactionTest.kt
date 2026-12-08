@@ -26,15 +26,14 @@ class AdminSettingsTransactionTest {
     }
 
     @Test
-    fun ordinaryChangeDoesNotRequireAdminCapability() {
+    fun ordinaryChangeRequiresAdminCapability() {
         val store = FakeAdminSettingsStore(initial, hasCapability = false)
         val result = AdminSettingsTransactionCoordinator(store).apply(
             proposedSettings = initial.copy(fastExamLabel = "Updated")
         )
 
-        assertTrue(result is AdminSettingsApplyResult.Success)
-        assertEquals("Updated", store.read().fastExamLabel)
-        assertEquals(1, store.ordinaryWriteCount)
+        assertEquals(AdminSettingsApplyResult.ReauthenticationRequired, result)
+        assertEquals(0, store.ordinaryWriteCount)
         assertEquals(0, store.bypassWriteCount)
     }
 

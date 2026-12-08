@@ -38,7 +38,6 @@ class ChildPrivacySessionTest {
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))
         assertNull(ensurePlacesSdkReady(context, "unused-test-key"))
         UserAgeSession.select(context, UserAgeGroup.Under13)
-        assertTrue(runCatching { TelegramDiagnosticsConsentStore.grantConsent(context) }.isFailure)
         assertTrue(runCatching { TelegramDiagnosticsConsentStore.grantManualConsent(context) }.isFailure)
         assertTrue(runCatching { TelegramMessageQueueHolder.initialize(context) }.isFailure)
         assertNull(ensurePlacesSdkReady(context, "unused-test-key"))
@@ -49,27 +48,24 @@ class ChildPrivacySessionTest {
         UserAgeSession.select(context, UserAgeGroup.Age13AndOver)
         TelegramDiagnosticsConsentStore.grantManualConsent(context)
         assertTrue(TelegramDiagnosticsConsentStore.isConsentGranted(context))
-        assertFalse(TelegramDiagnosticsConsentStore.isAuditConsentGranted(context))
-        TelegramDiagnosticsConsentStore.grantConsent(context)
-        assertTrue(TelegramDiagnosticsConsentStore.isAuditConsentGranted(context))
+        assertFalse(TelegramDiagnosticsConsentStore.permitsMessage(context, requiresAuditConsent = true))
         UserAgeSession.reset(context)
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))
         assertFalse(UserAgeSession.allowsExternalServices)
     }
 
     @Test
-    fun localAuditChoiceDoesNotGrantTransportConsent() {
+    fun oldManualApprovalRequiresNewDisclosure() {
         UserAgeSession.select(context, UserAgeGroup.Age13AndOver)
-        TelegramDiagnosticsConsentStore.continueWithLocalAudit(context)
-        assertTrue(TelegramDiagnosticsConsentStore.hasAuditDecision(context))
-        assertFalse(TelegramDiagnosticsConsentStore.isAuditConsentGranted(context))
+        context.getSharedPreferences("telegram_diagnostics_consent", Context.MODE_PRIVATE)
+            .edit().putInt("manual_consent_version", 2).apply()
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))
     }
 
     @Test
     fun switchingToChildDropsQueuedReportsAndPreviousConsent() {
         UserAgeSession.select(context, UserAgeGroup.Age13AndOver)
-        TelegramDiagnosticsConsentStore.grantConsent(context)
+        TelegramDiagnosticsConsentStore.grantManualConsent(context)
         val queue = TelegramPersistentQueue(context)
         queue.enqueue(
             QueuedTelegramMessage("test", "unused", "unused", "prior user's report", System.currentTimeMillis())

@@ -48,7 +48,7 @@ class PrivacyTextLayoutUiTest {
                 COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
                     Box(Modifier.size(320.dp, 640.dp)) {
                         if (notice) {
-                            TelegramAuditProminentDisclosureDialog(onAgree = {}, onDecline = {})
+                            TelegramHelpConfirmationDialog("WebView", onSend = {}, onCancel = {})
                         } else {
                             UserAgeGate { _, _ -> notice = true }
                         }
@@ -60,7 +60,7 @@ class PrivacyTextLayoutUiTest {
         saveScreenshot("privacy-age-${language.name}.png")
         composeRule.onNodeWithText(if (indonesian) "13 tahun atau lebih" else "13 or older").performScrollTo().performClick()
         composeRule.onNodeWithText(if (indonesian) "Lanjutkan" else "Continue").performScrollTo().performClick()
-        composeRule.onNodeWithText(if (indonesian) "Lanjutkan secara lokal" else "Continue locally").assertIsDisplayed()
+        composeRule.onNodeWithText(if (indonesian) "Setuju & kirim" else "Agree & send").assertIsDisplayed()
         saveScreenshot("privacy-notice-${language.name}.png", dialog = true)
     }
 

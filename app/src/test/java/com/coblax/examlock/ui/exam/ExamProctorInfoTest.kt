@@ -136,13 +136,24 @@ class ExamProctorInfoTest {
         assertEquals("XII IPA 1 · Ruang 7", rows.getValue("Kelas · Ruang").value)
         assertEquals("Matematika Wajib", rows.getValue("Ujian").value)
         assertEquals("1:05:09", rows.getValue("Sisa waktu").value)
-        assertEquals("Tersimpan · 12/40 dijawab", rows.getValue("Jawaban").value)
-        assertEquals(UiStatusTone.Success, rows.getValue("Jawaban").tone)
+        assertEquals("Portal menampilkan tersimpan · 12/40 dijawab", rows.getValue("Jawaban").value)
+        assertEquals(UiStatusTone.Neutral, rows.getValue("Jawaban").tone)
 
         val offline = proctorSiteAnswers(site.copy(simpan = "Offline", tertunda = 3), UiLanguage.English)!!
         assertEquals("Offline · 3 not sent yet · 12/40 answered", offline.value)
         assertEquals(UiStatusTone.Warning, offline.tone)
         assertEquals("XII IPA 1 · R07", proctorSiteGroup(site.copy(ruangNama = null)))
+    }
+
+    @Test
+    fun confirmedLocalAndServerStatusesStayDistinct() {
+        val site = ExamSiteInfo(page = "ujian", simpan = "Tersimpan di perangkat", tertunda = 2)
+        val local = proctorSiteAnswers(site, UiLanguage.Indonesian)!!
+        assertEquals("Tersimpan di perangkat · 2 belum terkirim", local.value)
+        assertEquals(UiStatusTone.Warning, local.tone)
+        val server = proctorSiteAnswers(site.copy(simpan = "Terkirim ke server", tertunda = null), UiLanguage.Indonesian)!!
+        assertEquals("Terkirim ke server", server.value)
+        assertEquals(UiStatusTone.Success, server.tone)
     }
 
     @Test

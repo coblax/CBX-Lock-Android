@@ -35,11 +35,13 @@ import com.coblax.examlock.i18n.localized
 import com.coblax.examlock.i18n.tr
 import com.coblax.examlock.model.DiagnosticSection
 import com.coblax.examlock.model.UiLanguage
+import com.coblax.examlock.ui.LocalTelegramDiagnosticsEnabled
 import com.coblax.examlock.ui.dialog.AppAlertAction
 import com.coblax.examlock.ui.dialog.AppAlertDialog
 import com.coblax.examlock.ui.dialog.ExamRuntimeDialogsActions
 import com.coblax.examlock.ui.dialog.ExamRuntimeDialogsHost
 import com.coblax.examlock.ui.dialog.ExamRuntimeDialogsState
+import com.coblax.examlock.ui.dialog.TelegramHelpConfirmationDialog
 import com.coblax.examlock.ui.theme.AppColors
 import com.coblax.examlock.ui.theme.AppTextStyles
 import com.coblax.examlock.ui.theme.UiStatusTone
@@ -74,25 +76,23 @@ internal fun ExamRuntimeDialogsCoordinator(
     onOpenAppPermissionSettings: () -> Unit,
     onDismissBugReportFeedback: () -> Unit,
     onCancelPreflight: () -> Unit,
-    lockTaskRequestPending: Boolean
+    lockTaskRequestPending: Boolean,
+    examSessionStarted: Boolean,
+    onRequestHelp: (DiagnosticSection) -> Unit
 ) {
+    val canOfferPreparationHelp = !examSessionStarted && LocalTelegramDiagnosticsEnabled.current
+    fun preparationHelp(section: DiagnosticSection): AppAlertAction? {
+        if (!canOfferPreparationHelp) return null
+        return AppAlertAction(
+            localized(uiLanguage, "Send help via Telegram", "Kirim bantuan via Telegram"),
+            { onRequestHelp(section) }
+        )
+    }
     pendingSection?.let { section ->
-        val sectionLabel = diagnosticSectionLabel(section, uiLanguage)
-        AppAlertDialog(
-            tone = UiStatusTone.Info,
-            icon = Icons.AutoMirrored.Rounded.Send,
-            title = tr("Send diagnostics?", "Kirim diagnostik?"),
-            message = localized(
-                uiLanguage,
-                "Send $sectionLabel diagnostics (device model & OS, exam security status, relevant security package indicators, one-way clipboard hash without clipboard text, and exam-area distance without GPS coordinates or Wi-Fi SSID/BSSID) to the school's proctor channel via Telegram?",
-                "Kirim diagnostik $sectionLabel (tipe perangkat & OS, status keamanan ujian, indikator paket keamanan terkait, hash satu arah clipboard tanpa isi teks clipboard, serta jarak area ujian tanpa koordinat GPS maupun Wi-Fi SSID/BSSID) ke kanal pengawas sekolah melalui Telegram?"
-            ),
-            dismissible = false,
-            primaryAction = AppAlertAction(
-                tr("Agree & send", "Setuju & kirim"),
-                { onConfirmPendingSection(section) }
-            ),
-            secondaryActions = listOf(AppAlertAction(tr("Cancel", "Batal"), onDismissPendingSection))
+        TelegramHelpConfirmationDialog(
+            sectionLabel = diagnosticSectionLabel(section, uiLanguage),
+            onSend = { onConfirmPendingSection(section) },
+            onCancel = onDismissPendingSection
         )
     }
 
@@ -107,7 +107,7 @@ internal fun ExamRuntimeDialogsCoordinator(
         onCancel = onCancelPreflight
     )
 
-    screenPinningMessage?.let { message ->
+    screenPinningMessage?.takeIf { pendingSection == null }?.let { message ->
         val title = localized(uiLanguage, "Screen pinning required", "Screen pinning diperlukan")
         if (lockTaskRequestPending) {
             // Waiting on Android's pinning prompt: nothing to press here.
@@ -127,12 +127,13 @@ internal fun ExamRuntimeDialogsCoordinator(
                 message = message,
                 dismissible = true,
                 onDismissRequest = onDismissScreenPinningMessage,
-                primaryAction = AppAlertAction(tr("Close", "Tutup"), onDismissScreenPinningMessage)
+                primaryAction = AppAlertAction(tr("Close", "Tutup"), onDismissScreenPinningMessage),
+                secondaryActions = listOfNotNull(preparationHelp(DiagnosticSection.ScreenPinning))
             )
         }
     }
 
-    securityIssueDialogMessage?.let { message ->
+    securityIssueDialogMessage?.takeIf { pendingSection == null }?.let { message ->
         if (securityIssueDialogCode == PermissionSettingsRequiredDialogCode) {
             AppAlertDialog(
                 tone = UiStatusTone.Warning,
@@ -148,7 +149,10 @@ internal fun ExamRuntimeDialogsCoordinator(
                         onOpenAppPermissionSettings()
                     }
                 ),
-                secondaryActions = listOf(AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog))
+                secondaryActions = listOfNotNull(
+                    AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog),
+                    preparationHelp(DiagnosticSection.SecurityHealth)
+                )
             )
         } else if (securityIssueDialogCode == StartExamBlockedNetworkReachabilityCode) {
             AppAlertDialog(
@@ -170,7 +174,10 @@ internal fun ExamRuntimeDialogsCoordinator(
                     },
                     loading = isRefreshingNetwork
                 ),
-                secondaryActions = listOf(AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog))
+                secondaryActions = listOfNotNull(
+                    AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog),
+                    preparationHelp(DiagnosticSection.Network)
+                )
             )
         } else {
             AppAlertDialog(
@@ -180,7 +187,8 @@ internal fun ExamRuntimeDialogsCoordinator(
                 message = message,
                 dismissible = true,
                 onDismissRequest = onDismissSecurityIssueDialog,
-                primaryAction = AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog)
+                primaryAction = AppAlertAction(tr("Close", "Tutup"), onDismissSecurityIssueDialog),
+                secondaryActions = listOfNotNull(preparationHelp(DiagnosticSection.SecurityHealth))
             )
         }
     }

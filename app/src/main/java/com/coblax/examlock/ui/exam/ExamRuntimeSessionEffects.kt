@@ -1,5 +1,7 @@
 package com.coblax.examlock.ui.exam
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebView
@@ -20,6 +22,7 @@ import com.coblax.examlock.ClipboardSnapshot
 import com.coblax.examlock.DeviceTimeSecurityStatus
 import com.coblax.examlock.FatalSecuritySignal
 import com.coblax.examlock.MemoryPressureCoordinator
+import com.coblax.examlock.config.InstallExamKeyboardScript
 import com.coblax.examlock.format.diagnosticTimestamp
 import com.coblax.examlock.model.DiagnosticEventLevel
 import com.coblax.examlock.model.NetworkReadinessStatus
@@ -343,7 +346,7 @@ internal fun ExamRuntimeSessionEffects(
         if (!examSessionStarted || !reconnected) return@LaunchedEffect
         val webView = webViewInstance ?: return@LaunchedEffect
         val retryUrl = webView.navigationState.failedUrl ?: return@LaunchedEffect
-        if (!webView.navigationState.canRecoverOnConnection) return@LaunchedEffect
+        if (!webView.navigationState.canRecoverOnConnection || !webView.mayAutomaticallyRetry(retryUrl)) return@LaunchedEffect
         delay(2_000L)
         if (webView !== webViewInstance || !webView.navigationState.canRecoverOnConnection ||
             webView.navigationState.failedUrl != retryUrl
@@ -371,7 +374,7 @@ internal fun ExamRuntimeSessionEffects(
             delay(examServerRecoveryProbeDelayMillis(attempt++))
             val webView = webViewInstance ?: return@LaunchedEffect
             val retryUrl = webView.navigationState.failedUrl ?: return@LaunchedEffect
-            if (!webView.navigationState.canReloadWhenServerRecovers) return@LaunchedEffect
+            if (!webView.navigationState.canReloadWhenServerRecovers || !webView.mayAutomaticallyRetry(retryUrl)) return@LaunchedEffect
             // Offline, the reconnect effect above reloads the page when the network returns.
             // A reload still under way (a slow server) is never cut short by another one.
             if (!latestNetworkConnected || webView.navigationState.navigationInFlight) continue
@@ -399,30 +402,36 @@ internal fun ExamRuntimeSessionEffects(
         }
     }
 
-    // Proactive memory monitoring: periodically check JVM heap usage and
-    // preemptively clear non-critical WebView cache when memory is high.
-    // This helps prevent the WebView renderer from being killed by Android
-    // on low-RAM devices during long exam sessions.
-    LaunchedEffect(examSessionStarted) {
-        if (!examSessionStarted) return@LaunchedEffect
+    // Page finish installs the same script for each navigation. The effect also
+    // refreshes focus when the keyboard mode changes while the page is open.
+    LaunchedEffect(webViewInstance, useBuiltInExamKeyboard) {
+        webViewInstance?.evaluateExamJavascriptSafely(InstallExamKeyboardScript)
+    }
+
+    // The Kotlin heap does not include the WebView's renderer. When Android
+    // reports system pressure, pause side checks while keeping the page and cache.
+    LaunchedEffect(examSessionStarted, lowRamProfile.enabled) {
+        if (!examSessionStarted || !lowRamProfile.enabled) return@LaunchedEffect
+        val manager = core.context.getSystemService(ActivityManager::class.java) ?: return@LaunchedEffect
+        val memory = ActivityManager.MemoryInfo()
+        var wasLow = false
         while (true) {
-            delay(60_000L) // Check every 1 minute
-            val runtime = Runtime.getRuntime()
-            val usedMemoryMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
-            val maxMemoryMb = runtime.maxMemory() / (1024 * 1024)
-            val memoryUsagePercent = if (maxMemoryMb > 0) (usedMemoryMb * 100) / maxMemoryMb else 0
-            if (memoryUsagePercent > 85) {
-                recordAction(
-                    "MEMORY_PRESSURE_HIGH",
-                    "used=${usedMemoryMb}MB | max=${maxMemoryMb}MB | pct=$memoryUsagePercent%",
-                    DiagnosticEventLevel.WARNING
-                )
-                // Preemptive: clear in-memory cache to reduce pressure.
-                // Wrapped in runCatching because the WebView may have been destroyed
-                // (renderer gone) but the reference not yet nulled — clearCache() would
-                // throw IllegalStateException and kill this monitoring loop.
-                runCatching { webViewInstance?.clearCache(false) }
+            if (runCatching { manager.getMemoryInfo(memory) }.isSuccess) {
+                if (memory.lowMemory) {
+                    MemoryPressureCoordinator.pauseSideChecksForSystemPressure()
+                    if (!wasLow) {
+                        @Suppress("DEPRECATION")
+                        handleRuntimeTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                        recordAction(
+                            "MEMORY_PRESSURE_HIGH",
+                            "source=android | available_mb=${memory.availMem / (1024 * 1024)}",
+                            DiagnosticEventLevel.WARNING
+                        )
+                    }
+                }
+                wasLow = memory.lowMemory
             }
+            delay(60_000L)
         }
     }
 
@@ -577,7 +586,11 @@ internal fun ExamRuntimeSessionEffects(
         lockTaskBridge = lockTaskBridge,
         cleanupActiveExamWebViewInstance = { cleanupActiveExamWebViewInstance() },
         launchExitSessionClearBestEffort = {
-            launchExitSessionClearBestEffort("runtime_dispose")
+            if (flowUiState.restartAfterExitRequested.value) {
+                com.coblax.examlock.runtime.CbxReportHub.detach("app_restart")
+            } else {
+                launchExitSessionClearBestEffort("runtime_dispose")
+            }
         },
         clearDpcExamPoliciesForSession = { reason -> clearDpcExamPoliciesForSession(reason) },
         disarmAccessibilityGuard = { AccessibilityExamGuardStore.disarm(context) },

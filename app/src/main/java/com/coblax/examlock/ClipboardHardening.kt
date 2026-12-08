@@ -193,6 +193,14 @@ private fun buildClipboardSnapshotCore(
     mode: ClipboardSnapshotMode,
     items: Array<ClipboardNormalizedItemInput>
 ): NativeClipboardSnapshotCore {
+    // JNI uses modified UTF-8, while diagnostics, hashes and truncation use standard UTF-8.
+    // Keep non-ASCII and embedded NUL on the canonical JVM path, including malformed surrogates.
+    if (items.any { item ->
+        arrayOf(item.rawText, item.rawHtml, item.rawUri, item.rawIntentAction, item.rawIntentData,
+            item.rawIntentComponent, item.normalizedText, item.normalizedHtmlPlainText, item.normalizedUri,
+            item.normalizedIntentAction, item.normalizedIntentData, item.normalizedIntentComponent)
+            .any { value -> value.any { it.code !in 1..127 } }
+    }) return buildClipboardSnapshotCoreKotlin(mode, items)
     return NativeSecurityBridge.buildClipboardSnapshotCore(mode, items) {
         buildClipboardSnapshotCoreKotlin(mode, items)
     }
@@ -437,7 +445,8 @@ private fun String.clipForClipboardDiagnostics(maxLength: Int = 320): String {
     if (compact.length <= maxLength) {
         return compact
     }
-    return compact.take(maxLength - 1) + "…"
+    val end = maxLength - 1
+    return compact.take(if (compact[end - 1].isHighSurrogate()) end - 1 else end) + "…"
 }
 
 private fun sha256Hex(value: String): String {

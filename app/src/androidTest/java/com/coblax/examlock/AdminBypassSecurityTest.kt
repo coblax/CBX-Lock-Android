@@ -71,15 +71,14 @@ class AdminBypassSecurityTest {
     }
 
     @Test
-    fun explicitApplyAllowsOrdinaryChangeWithoutAdminCapability() = runBlocking {
+    fun explicitApplyRequiresAuthenticationForOrdinaryChanges() = runBlocking {
         val initial = context.readAdminSettings()
         val result = context.applyAdminSettingsExplicitly(
             proposedSettings = initial.copy(fastExamLabel = "Verified ordinary save"),
             expectedCurrentSettings = initial
         )
-
-        assertTrue(result is AdminSettingsApplyResult.Success)
-        assertTrue(context.readAdminSettings().fastExamLabel == "Verified ordinary save")
+        assertTrue(result is AdminSettingsApplyResult.ReauthenticationRequired)
+        org.junit.Assert.assertEquals(initial.fastExamLabel, context.readAdminSettings().fastExamLabel)
     }
 
     @Test

@@ -26,31 +26,7 @@ class RuntimeLowRamIntervalsTest {
             slowPollingMultiplier = 6
         )
 
-        assertEquals(12_000L, runtimeFastStaticSecurityPollIntervalMillis(profile))
-    }
-
-    @Test
-    fun lowRamUsesModerateScreenRecorderPolling() {
-        val profile = LowRamProfile(
-            enabled = true,
-            severe = false,
-            ultra = false,
-            slowPollingMultiplier = 2
-        )
-
-        assertEquals(30_000L, runtimeScreenRecorderPollIntervalMillis(profile))
-    }
-
-    @Test
-    fun ultraLowRamUsesLongerScreenRecorderPolling() {
-        val profile = LowRamProfile(
-            enabled = true,
-            severe = true,
-            ultra = true,
-            slowPollingMultiplier = 6
-        )
-
-        assertEquals(45_000L, runtimeScreenRecorderPollIntervalMillis(profile))
+        assertEquals(4_000L, runtimeFastStaticSecurityPollIntervalMillis(profile))
     }
 
     @Test

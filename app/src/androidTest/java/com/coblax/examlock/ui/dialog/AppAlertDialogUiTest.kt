@@ -2,6 +2,10 @@ package com.coblax.examlock.ui.dialog
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.coblax.examlock.model.ThemeMode
+import com.coblax.examlock.ui.LocalTelegramDiagnosticsEnabled
 import com.coblax.examlock.ui.theme.COBLAXEXAMLOCKTheme
 import com.coblax.examlock.ui.theme.UiStatusTone
 import org.junit.Assert.assertEquals
@@ -53,6 +58,41 @@ class AppAlertDialogUiTest {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         composeRule.runOnIdle { assertEquals(1, acknowledged) }
+    }
+
+    @Test
+    fun examWarningsOfferNoTelegramReport() {
+        var showVpn by mutableStateOf(false)
+        composeRule.setContent {
+            COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
+                CompositionLocalProvider(LocalTelegramDiagnosticsEnabled provides true) {
+                    if (showVpn) {
+                        VpnDetectedDialog(
+                            transportLabel = "Wi-Fi",
+                            interfaceName = "tun0",
+                            bypassActive = false,
+                            bypassTampered = false,
+                            onOpenVpnSettings = {},
+                            onRefreshStatus = {}
+                        )
+                    } else {
+                        ScreenRecorderRuntimeViolationDialog(
+                            packages = listOf("com.example.recorder"),
+                            violationCount = 1,
+                            onOpenAppSettings = {},
+                            onRefreshStatus = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Check again").assertIsDisplayed()
+        composeRule.onNodeWithText("Send report").assertDoesNotExist()
+
+        composeRule.runOnIdle { showVpn = true }
+        composeRule.onNodeWithText("Check again").assertIsDisplayed()
+        composeRule.onNodeWithText("Send network report").assertDoesNotExist()
     }
 
     @Test

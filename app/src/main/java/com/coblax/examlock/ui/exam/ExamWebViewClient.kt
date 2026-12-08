@@ -153,6 +153,10 @@ internal fun SecureExamWebView.createExamWebViewClient(
             }
             val scheme = request.url?.scheme
             if (isNavigableExamScheme(scheme)) {
+                if (examWebView.trustedOrigin?.startsWith("https://") == true && scheme.equals("http", true)) {
+                    failMainFrameWithCertificate(view, request.url.toString(), certificateRejectionMessage(null))
+                    return true
+                }
                 if (examWebView.reissueWithExamHeadersIfNeeded(
                         method = request.method,
                         url = request.url.toString(),
@@ -189,6 +193,11 @@ internal fun SecureExamWebView.createExamWebViewClient(
             // the status to "Checking" and restart the timeout watchdog
             // even though we know these are not real navigations.
             if (url == null || url == "about:blank" || url.startsWith("data:")) {
+                return
+            }
+            if (examWebView.trustedOrigin?.startsWith("https://") == true && url.startsWith("http:", true)) {
+                view?.stopLoading()
+                failMainFrameWithCertificate(view, url, certificateRejectionMessage(null))
                 return
             }
             val heldHttpError = navigationState.takeHeldHttpError(url)
@@ -271,24 +280,15 @@ internal fun SecureExamWebView.createExamWebViewClient(
             error: SslError?
         ) {
             val sslUrl = error?.url
-            val host = examHostOf(sslUrl)
-            if (
-                host != null &&
-                (navigationState.isMainFrameNavigation(sslUrl) || navigationState.isInsecureCertificateAccepted(host))
-            ) {
-                // The school's choice: an exam whose server is online goes ahead even with
-                // an expired, self-signed or mismatched certificate. Anyone on the same
-                // network could read or alter that traffic, so the student sees a warning
-                // under the header and the admin's diagnostics record why.
-                navigationState.acceptInsecureCertificate(host, sslErrorType(error))
-                handler?.proceed()
-                return
-            }
             handler?.cancel()
             // A third-party sub-resource is rejected without replacing a working exam
             // page; it is still evidence if the page then renders blank. It may also be
             // a main frame nobody announced (a form post), which its finish reveals.
             val message = certificateRejectionMessage(error)
+            if (navigationState.isMainFrameNavigation(sslUrl)) {
+                failMainFrameWithCertificate(view, sslUrl, message)
+                return
+            }
             navigationState.noteBrokenSubresource("ssl ${sslUrl.orEmpty().take(60)}")
             if (sslUrl != null) navigationState.holdCertificateRejection(sslUrl, message)
         }

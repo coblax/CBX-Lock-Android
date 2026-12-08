@@ -127,7 +127,7 @@ internal const val ExamSiteInfoProbeScript = """
           if (d) { out.dijawab = +d[1]; out.total = +d[2]; continue; }
         }
         if (!out.simpan) {
-          var s = t.match(/^(Tersimpan|Menyimpan|Offline|Mencoba lagi)\u2026?(?:\s*\u00b7\s*(\d+))?$/);
+          var s = t.match(/^(Tersimpan di perangkat|Terkirim ke server|Tersimpan|Menyimpan|Offline|Mencoba lagi)\u2026?(?:\s*\u00b7\s*(\d+))?$/);
           if (s) { out.simpan = s[1]; if (s[2]) out.tertunda = +s[2]; }
         }
       }
@@ -137,9 +137,16 @@ internal const val ExamSiteInfoProbeScript = """
       // loaded in full (a reload or restart); the site's own link there navigates in
       // the page. Scanned once per address.
       if (window.__cbxInfoPath !== path) {
-        var html = document.documentElement.innerHTML;
-        var k = html.match(/\\?"kelasNama\\?":\\?"([^"\\]{1,60})/);
-        var r = html.match(/\\?"ruangNama\\?":\\?"([^"\\]{1,60})/);
+        var k = null, r = null;
+        // Next.js embeds the metadata in inline scripts. Avoid serializing the whole
+        // exam DOM, including question HTML and data URLs, on small devices.
+        for (var i = 0; i < document.scripts.length && (!k || !r); i++) {
+          var script = document.scripts[i];
+          if (script.src) continue;
+          var data = script.textContent || '';
+          if (!k) k = data.match(/\\?"kelasNama\\?":\\?"([^"\\]{1,60})/);
+          if (!r) r = data.match(/\\?"ruangNama\\?":\\?"([^"\\]{1,60})/);
+        }
         window.__cbxInfoPath = path;
         window.__cbxInfoKelas = k && k[1] !== '-' ? k[1] : null;
         window.__cbxInfoRuang = r ? r[1] : null;
@@ -260,7 +267,9 @@ internal fun proctorSiteAnswers(site: ExamSiteInfo?, language: UiLanguage): Exam
     fun t(english: String, indonesian: String) = localized(language, english, indonesian)
     val pending = site.tertunda?.takeIf { it > 0 }
     val (status, tone) = when (site.simpan) {
-        "Tersimpan" -> t("Saved", "Tersimpan") to UiStatusTone.Success
+        "Terkirim ke server" -> t("Sent to server", "Terkirim ke server") to UiStatusTone.Success
+        "Tersimpan di perangkat" -> t("Saved on device", "Tersimpan di perangkat") to UiStatusTone.Info
+        "Tersimpan" -> t("Portal shows saved", "Portal menampilkan tersimpan") to UiStatusTone.Neutral
         "Menyimpan" -> t("Saving", "Menyimpan") to UiStatusTone.Info
         "Offline" -> t("Offline", "Offline") to UiStatusTone.Warning
         "Mencoba lagi" -> t("Retrying", "Mencoba lagi") to UiStatusTone.Warning
@@ -391,15 +400,15 @@ internal fun ExamProctorInfoOverlay(
             delay(1_000L - nowMillis % 1_000L)
         }
     }
-    // Re-read the page while the sheet is open: the timer and save status move. A failed
-    // read keeps the last good one rather than blanking rows a proctor is looking at.
+    // A failed probe clears the status. A dead renderer cannot confirm that the last
+    // answer displayed by a previous page was saved.
     // The session rebuilds its action lambdas every composition, and the clock above
     // recomposes every second, so key the loop on nothing and call the latest probe.
     var siteInfo by remember { mutableStateOf<ExamSiteInfo?>(null) }
     val currentProbeSite by rememberUpdatedState(probeSite)
     LaunchedEffect(Unit) {
         while (true) {
-            currentProbeSite { raw -> parseExamSiteInfo(raw)?.takeIf { it.page != "error" }?.let { siteInfo = it } }
+            currentProbeSite { raw -> siteInfo = parseExamSiteInfo(raw)?.takeIf { it.page != "error" } }
             delay(ExamSiteInfoRefreshMillis)
         }
     }
@@ -517,6 +526,14 @@ private fun ProctorDeviceDetails() {
         }
         listOf(
             ExamProctorInfoRow("RAM", capacity(memory?.availMem, memory?.totalMem)),
+            ExamProctorInfoRow(
+                t("RAM pressure", "Tekanan RAM"),
+                when (memory?.lowMemory) {
+                    true -> t("High", "Tinggi")
+                    false -> t("Normal", "Normal")
+                    null -> unavailable
+                }
+            ),
             ExamProctorInfoRow(
                 "Storage",
                 capacity(storage?.availableBytes, storage?.totalBytes)

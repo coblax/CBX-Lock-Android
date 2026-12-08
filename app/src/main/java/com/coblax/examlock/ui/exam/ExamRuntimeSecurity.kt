@@ -32,18 +32,13 @@ internal fun latestAlarmDetailRef(
 
 internal fun buildAlarmAckEventDetails(
     payload: AlarmAcknowledgePayload,
-    result: String,
-    extra: String? = null
+    result: String
 ): String {
     return buildString {
         append("alarm_type=").append(payload.alarmType.wireName)
-        append(" | exam=").append(payload.examName)
-        append(" | url_host=").append(payload.examUrlHost)
-        append(" | url_hash=").append(payload.examUrlHashShort)
         append(" | detail_ref=").append(payload.detailRef)
+        payload.lastTrigger?.let { append(" | trigger=").append(it) }
+        payload.appSwitchPinningAtDetection?.let { append(" | lock_task=").append(it) }
         append(" | result=").append(result)
-        if (!extra.isNullOrBlank()) {
-            append(" | ").append(extra)
-        }
     }
 }

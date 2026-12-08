@@ -64,8 +64,8 @@ std::string Utf16ToUtf8(const std::u16string& value) {
 #endif
 
 std::string ClipForClipboardDiagnostics(const std::string& value, size_t max_length = 320U) {
-    if (value.empty()) {
-        return value;
+    if (value.empty() || max_length == 0U) {
+        return {};
     }
 
     const std::u16string utf16 = Utf8ToUtf16(value);
@@ -73,13 +73,15 @@ std::string ClipForClipboardDiagnostics(const std::string& value, size_t max_len
         if (utf16.size() <= max_length) {
             return value;
         }
-        return Utf16ToUtf8(utf16.substr(0, max_length - 1U)) + kDiagnosticEllipsis;
+        size_t end = max_length - 1U;
+        if (end > 0U && utf16[end - 1U] >= 0xD800 && utf16[end - 1U] <= 0xDBFF) {
+            --end;
+        }
+        return Utf16ToUtf8(utf16.substr(0, end)) + kDiagnosticEllipsis;
     }
 
-    if (value.size() <= max_length) {
-        return value;
-    }
-    return value.substr(0, max_length - 1U) + kDiagnosticEllipsis;
+    // Never pass a byte slice of malformed input back through NewStringUTF.
+    return kDiagnosticEllipsis;
 }
 
 void AppendRawItemSignature(std::string* builder, int index, const ClipboardNormalizedItemCoreInput& item) {

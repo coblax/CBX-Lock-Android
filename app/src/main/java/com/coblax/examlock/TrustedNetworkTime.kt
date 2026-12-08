@@ -27,8 +27,11 @@ internal data class TrustedNetworkTimeSnapshot(
         return unixTimeMillis + (nowElapsedRealtimeMillis - fetchedAtElapsedRealtimeMillis)
     }
 
-    fun isFresh(nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime()): Boolean {
-        return nowElapsedRealtimeMillis - fetchedAtElapsedRealtimeMillis <= TrustedNetworkTimeFreshMillis
+    fun isFresh(
+        nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime(),
+        maxAgeMillis: Long = TrustedNetworkTimeFreshMillis
+    ): Boolean {
+        return nowElapsedRealtimeMillis - fetchedAtElapsedRealtimeMillis <= maxAgeMillis
     }
 }
 
@@ -64,9 +67,12 @@ internal object TrustedNetworkTimeCoordinator {
     }
 
     /** The last network time fetched, while still fresh, without touching the network. */
-    fun cachedNowMillis(nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime()): Long? {
+    fun cachedNowMillis(
+        nowElapsedRealtimeMillis: Long = SystemClock.elapsedRealtime(),
+        maxAgeMillis: Long = TrustedNetworkTimeFreshMillis
+    ): Long? {
         return cachedSnapshot
-            ?.takeIf { it.isFresh(nowElapsedRealtimeMillis) }
+            ?.takeIf { it.isFresh(nowElapsedRealtimeMillis, maxAgeMillis) }
             ?.currentUnixTimeMillis(nowElapsedRealtimeMillis)
     }
 
@@ -96,15 +102,20 @@ internal object TrustedNetworkTimeCoordinator {
         val request = ByteArray(NtpPacketSize)
         request[0] = 0x1B
         writeTimestamp(request, NtpTransmitTimeOffset, System.currentTimeMillis())
+        // The server echoes the client transmit field. Randomize its fractional part.
+        ByteArray(4).also { java.security.SecureRandom().nextBytes(it); it.copyInto(request, 44) }
 
         DatagramSocket().use { socket ->
             socket.soTimeout = TrustedNetworkTimeSocketTimeoutMillis
             val address = InetAddress.getByName(host)
+            socket.connect(address, 123)
             val sendElapsed = SystemClock.elapsedRealtime()
             socket.send(DatagramPacket(request, request.size, address, 123))
 
             val response = ByteArray(NtpPacketSize)
-            socket.receive(DatagramPacket(response, response.size))
+            val packet = DatagramPacket(response, response.size)
+            socket.receive(packet)
+            require(packet.length >= NtpPacketSize && validTimeReply(request, response))
             val receiveElapsed = SystemClock.elapsedRealtime()
 
             val transmitTimeMillis = readTimestamp(response, NtpTransmitTimeOffset)
@@ -118,6 +129,14 @@ internal object TrustedNetworkTimeCoordinator {
             )
         }
     }
+}
+
+internal fun validTimeReply(request: ByteArray, response: ByteArray): Boolean {
+    if (request.size < 48 || response.size < 48) return false
+    val flags = response[0].toInt() and 255
+    if (flags ushr 6 == 3 || (flags and 7) != 4 || ((flags ushr 3) and 7) !in 3..4) return false
+    if ((response[1].toInt() and 255) !in 1..15) return false
+    return (0 until 8).all { response[24 + it] == request[40 + it] }
 }
 
 private fun readTimestamp(buffer: ByteArray, offset: Int): Long? {

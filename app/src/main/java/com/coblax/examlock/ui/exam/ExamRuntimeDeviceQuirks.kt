@@ -126,6 +126,17 @@ internal fun decideExamOverlayTouch(
     return ExamOverlayTouchDecision.BlockAndReport
 }
 
+/** A second covered tap within this time raises the alarm. */
+internal const val ExamObscuredTouchRepeatWindowMillis = 30_000L
+
+/**
+ * Whether a fully covered tap raises the alarm. One alone is usually a notification or system
+ * popup passing over the page, so that tap is only blocked; a second one soon after means
+ * something stays over the exam (a bubble over the answers).
+ */
+internal fun isRepeatedExamObscuredTouch(nowElapsedMs: Long, previousElapsedMs: Long?): Boolean =
+    previousElapsedMs != null && nowElapsedMs - previousElapsedMs in 0L..ExamObscuredTouchRepeatWindowMillis
+
 internal fun decideExamOverlayWindowFocusLoss(
     appSwitchRuntimeMonitoringActive: Boolean,
     pendingForcedExitViolation: Boolean,

@@ -322,7 +322,7 @@ object ExamQrCodec {
         )
     }
 
-    private fun encodeBase64Url(bytes: ByteArray): String {
+    internal fun encodeBase64Url(bytes: ByteArray): String {
         return runCatching { encodeWithJavaBase64(bytes) }
             .getOrElse {
                 Base64.encodeToString(
@@ -332,7 +332,7 @@ object ExamQrCodec {
             }
     }
 
-    private fun decodeBase64Url(value: String): ByteArray {
+    internal fun decodeBase64Url(value: String): ByteArray {
         return runCatching { decodeWithJavaBase64(value) }
             .getOrElse {
                 Base64.decode(value, Base64.NO_WRAP or Base64.URL_SAFE)

@@ -158,18 +158,7 @@ internal fun RuntimePrimaryGuardEffects(
                         onScreenPinningTransitionInterrupted()
                     }
                 } else {
-                    if (accessibilityGuardFallbackActive && accessibilityGuardEnabled) {
-                        recordAction(
-                            "APP_SWITCH_MONITOR_SUPPRESSED",
-                            currentAppSwitchEventDetails(
-                                AppSwitchSignal.SuppressedInternalFlow,
-                                null
-                            ) + " | reason=accessibility_guard_primary",
-                            DiagnosticEventLevel.INFO
-                        )
-                        adminUiState.appSwitchLifecycleResumePending.value = false
-                        return@setOnUserLeaveExamHandler
-                    }
+                    // A configured accessibility service may be disconnected. Keep Activity evidence.
                     if (
                         examGuardArmed &&
                         !appSwitchRuntimeMonitoringActive &&
@@ -179,6 +168,9 @@ internal fun RuntimePrimaryGuardEffects(
                         armClipboardResumeCheck("user_leave_hint")
                     }
                     adminUiState.appSwitchLifecycleResumePending.value = false
+                    if (securityUiState.pendingForcedExitViolation.value) {
+                        return@setOnUserLeaveExamHandler
+                    }
                     recordAppSwitchEvent(
                         "APP_SWITCH_DETECTED",
                         AppSwitchSignal.UserLeaveHint,
@@ -345,6 +337,8 @@ internal fun RuntimePrimaryGuardEffects(
                                         securityUiState.pendingForcedExitViolation.value,
                                     appSwitchLifecycleResumePending =
                                         adminUiState.appSwitchLifecycleResumePending.value,
+                                    // Focus also leaves for the notification shade, calls and
+                                    // system popups: logged only, never an alarm (owner decision).
                                     hasOverlayAppsDetected = false
                                 )
                             ) {

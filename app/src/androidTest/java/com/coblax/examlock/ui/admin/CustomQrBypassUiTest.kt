@@ -77,7 +77,7 @@ class CustomQrBypassUiTest {
         composeRule.onNodeWithTag(CustomQrBypassUiTestTags.RowPrefix + bypass.key).performScrollTo()
 
     @Test
-    fun chosenBypassesAreListedAndTravelInTheGeneratedQr() {
+    fun chosenBypassesRequireFreshAdminApprovalBeforeGeneration() {
         show()
         composeRule.onNodeWithText("Tidak ada. Semua pemeriksaan berlaku.").assertIsDisplayed()
 
@@ -96,8 +96,8 @@ class CustomQrBypassUiTest {
         }
 
         composeRule.onNodeWithText("Generate QR").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) { generated != null }
-        assertEquals(draft.securityBypasses, ExamQrCodec.decrypt(generated!!).securityBypasses)
+        composeRule.onNodeWithText("Akses Admin").assertIsDisplayed()
+        composeRule.runOnIdle { assertNull(generated) }
     }
 
     /** Changing what the QR relaxes must never leave an older QR on screen to hand out. */

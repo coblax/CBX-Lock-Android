@@ -38,7 +38,7 @@ class RememberedAgeAndTelegramSettingsTest {
 
     @Test fun rememberedAgeSurvivesANewSessionWithoutRememberingConsent() {
         UserAgeSession.select(context, UserAgeGroup.Age13AndOver, rememberOnDevice = true)
-        TelegramDiagnosticsConsentStore.grantConsent(context)
+        TelegramDiagnosticsConsentStore.grantManualConsent(context)
         UserAgeSession.finishSession(context)
         assertEquals(UserAgeGroup.Age13AndOver, UserAgeSession.group)
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))
@@ -83,7 +83,7 @@ class RememberedAgeAndTelegramSettingsTest {
         val settings = store()
         settings.save(syntheticToken, "-100123456")
         UserAgeSession.select(context, UserAgeGroup.Age13AndOver)
-        TelegramDiagnosticsConsentStore.grantConsent(context)
+        TelegramDiagnosticsConsentStore.grantManualConsent(context)
         val queue = TelegramPersistentQueue(context)
         queue.enqueue(QueuedTelegramMessage("test", syntheticToken, "-100123456", "prior report", System.currentTimeMillis()))
         assertTrue(context.getSharedPreferences("telegram_offline_queue", Context.MODE_PRIVATE).contains("queued_messages"))
@@ -93,7 +93,7 @@ class RememberedAgeAndTelegramSettingsTest {
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))
         assertEquals(0, queue.size())
         assertFalse(context.getSharedPreferences("telegram_offline_queue", Context.MODE_PRIVATE).contains("queued_messages"))
-        TelegramDiagnosticsConsentStore.grantConsent(context)
+        TelegramDiagnosticsConsentStore.grantManualConsent(context)
         queue.enqueue(QueuedTelegramMessage("test-restore", syntheticToken, "-100654321", "prior report", System.currentTimeMillis()))
         settings.restoreDefault()
         assertFalse(TelegramDiagnosticsConsentStore.isConsentGranted(context))

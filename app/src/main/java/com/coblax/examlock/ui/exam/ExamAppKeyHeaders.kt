@@ -26,15 +26,15 @@ internal data class ExamHostHeaders(
 
     fun appliesTo(url: String?): Boolean {
         val uri = url?.let { runCatching { URI(it.trim()) }.getOrNull() } ?: return false
-        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
-        if (scheme != "http" && scheme != "https") return false
-        return uri.host?.lowercase(Locale.ROOT) == host
+        return uri.scheme.equals("https", true) && uri.rawUserInfo == null &&
+            uri.host.equals(host, true) && uri.port.orDefaultHttps() == port.orDefaultHttps()
     }
 
-    /** WebView origin rules for the document-start script: the exam origin, both schemes. */
+    private fun Int.orDefaultHttps() = if (this == -1) 443 else this
+
     fun originRules(): Set<String> {
-        val portSuffix = if (port > 0) ":$port" else ""
-        return linkedSetOf("$scheme://$host$portSuffix", "https://$host", "http://$host")
+        val portSuffix = if (port.orDefaultHttps() != 443) ":$port" else ""
+        return setOf("https://$host$portSuffix")
     }
 }
 
@@ -42,8 +42,8 @@ internal fun buildExamHostHeaders(examUrl: String, appKey: String): ExamHostHead
     val key = appKey.trim()
     if (key.isEmpty()) return null
     val uri = runCatching { URI(examUrl.trim()) }.getOrNull() ?: return null
-    val scheme = uri.scheme?.lowercase(Locale.ROOT)?.takeIf { it == "http" || it == "https" }
-        ?: return null
+    if (!uri.scheme.equals("https", true) || uri.rawUserInfo != null) return null
+    val scheme = "https"
     val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: return null
     return ExamHostHeaders(
         scheme = scheme,
@@ -67,6 +67,7 @@ internal fun buildExamAppKeyScript(headers: ExamHostHeaders): String {
     val value = jsString(headers.headerValue)
     return """
 (function() {
+  if (window !== window.top || location.origin !== ${jsString(headers.originRules().single())}) return;
   if (window.__cbxAppKeyInstalled) return;
   window.__cbxAppKeyInstalled = true;
   var NAME = $name, VALUE = $value;

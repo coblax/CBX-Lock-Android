@@ -120,7 +120,8 @@ internal fun evaluateFakeLocationSecurity(
         mockLocationDetected && suspiciousFakeLocationPackages.isNotEmpty() -> LocationSpoofConfidenceTier.Critical
         mockLocationDetected && developerOptionsEnabled -> LocationSpoofConfidenceTier.Critical
         mockLocationDetected -> LocationSpoofConfidenceTier.Strong
-        suspiciousFakeLocationPackages.isNotEmpty() && developerOptionsEnabled -> LocationSpoofConfidenceTier.Strong
+        // An installed app, even with Developer options on, is not a faked position: only
+        // Android's mock flag on the fix blocks (owner decision).
         suspiciousFakeLocationPackages.isNotEmpty() -> LocationSpoofConfidenceTier.Warning
         else -> LocationSpoofConfidenceTier.Safe
     }
@@ -238,7 +239,8 @@ internal fun evaluateLocationFixQuality(
         )
     }
 
-    val ageMs = (nowMs - locationSnapshot.fixTimestampMs).coerceAtLeast(0L)
+    val ageMs = if (locationSnapshot.fixTimestampMs > nowMs + 5_000L) Long.MAX_VALUE
+        else (nowMs - locationSnapshot.fixTimestampMs).coerceAtLeast(0L)
     val accuracyMeters = locationSnapshot.accuracyMeters
     val boundaryMarginMeters = config?.let {
         calculateGeofenceBoundaryMarginMeters(
@@ -249,6 +251,8 @@ internal fun evaluateLocationFixQuality(
     val verdict = when {
         ageMs > LocationFixFreshThresholdMillis -> LocationFixQualityVerdict.Stale
         accuracyMeters == null -> LocationFixQualityVerdict.MissingAccuracy
+        !accuracyMeters.isFinite() || accuracyMeters < 0f || accuracyMeters > MaxAdaptiveLocationFixAccuracyMeters ->
+            LocationFixQualityVerdict.LowAccuracy
         accuracyMeters > accuracyThresholdMeters &&
             !isAccuracyAcceptableInsideBoundary(
                 accuracyMeters = accuracyMeters,

@@ -48,6 +48,24 @@ internal fun RuntimeSetupEffects(
         updateBluetoothPermissionGranted(hasBluetoothExamPermission(context))
     }
 
+    val checkKeyboard by rememberUpdatedState(refreshKeyboardSecurity)
+    DisposableEffect(context, examSessionStarted, bypassKeyboardPolicy) {
+        val resolver = context.contentResolver
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (examSessionStarted && !bypassKeyboardPolicy) checkKeyboard(true)
+            }
+        }
+        if (examSessionStarted && !bypassKeyboardPolicy) {
+            runCatching {
+                resolver.registerContentObserver(android.provider.Settings.Secure.getUriFor(
+                    android.provider.Settings.Secure.DEFAULT_INPUT_METHOD), false, observer)
+            }
+            checkKeyboard(true)
+        }
+        onDispose { runCatching { resolver.unregisterContentObserver(observer) } }
+    }
+
     LaunchedEffect(bypassKeyboardPolicy) {
         if (bypassKeyboardPolicy) {
             updateUseBuiltInExamKeyboard(false)

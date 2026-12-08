@@ -9,39 +9,40 @@ import com.coblax.examlock.i18n.tr
 import com.coblax.examlock.ui.theme.UiStatusTone
 
 internal object TelegramDisclosureDialogTestTags {
-    const val Dialog = "telegram_audit_disclosure_dialog"
+    const val Dialog = "telegram_help_confirmation_dialog"
 }
 
 @Composable
-internal fun TelegramAuditProminentDisclosureDialog(
-    onAgree: () -> Unit,
-    onDecline: () -> Unit,
+internal fun TelegramHelpConfirmationDialog(
+    sectionLabel: String,
+    onSend: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     AppAlertDialog(
         tone = UiStatusTone.Info,
         icon = Icons.Rounded.Info,
         title = tr(
-            "Exam audit & diagnostics notice",
-            "Pemberitahuan audit & diagnostik ujian"
+            "Send help report via Telegram?",
+            "Kirim laporan bantuan via Telegram?"
         ),
         message = tr(
-            "During the exam, CBX Lock monitors exam security and sends violation audit reports to the school's exam proctor channel via Telegram when a security violation occurs or when you send a diagnostic report (queued temporarily on this device if offline until internet reconnects).\n\nReports include participant identity from the exam portal (name, ID/username, class, room), device model and Android version, exam security status, relevant security package indicators, one-way clipboard hash (never clipboard text), and exam-area distance (never exact GPS coordinates or Wi-Fi SSID/BSSID).",
-            "Selama ujian berlangsung, CBX Lock memantau keamanan ujian dan mengirimkan laporan audit pelanggaran ke kanal pengawas ujian sekolah melalui Telegram saat terjadi pelanggaran keamanan atau saat Anda mengirim laporan diagnostik (disimpan sementara di perangkat bila offline hingga internet kembali tersambung).\n\nLaporan mencakup identitas peserta dari portal ujian (nama, ID/username, kelas, ruang), tipe perangkat dan versi Android, status keamanan ujian, indikator paket keamanan terkait, hash satu arah clipboard (tanpa isi teks clipboard), serta jarak area ujian (tanpa koordinat GPS presisi maupun Wi-Fi SSID/BSSID)."
+            "Send the $sectionLabel check to technical support. It includes the phone model, Android, WebView and CBX versions, related check results and error codes. Names, participant IDs and exam answers are excluded.",
+            "Kirim hasil pemeriksaan $sectionLabel ke dukungan teknis. Laporan berisi model HP, versi Android, WebView dan CBX, hasil pemeriksaan terkait, serta kode error. Nama, ID peserta, dan jawaban ujian tidak ikut dikirim."
         ),
         nextStep = tr(
-            "Choose whether to send exam audit reports to Telegram for this session. You can continue with local security monitoring only. A parent, guardian, or authorized school representative should assist minors with this decision.",
-            "Pilih apakah laporan audit sesi ini dikirim ke Telegram. Anda bisa melanjutkan dengan pemantauan keamanan lokal saja. Orang tua, wali, atau perwakilan sekolah yang berwenang perlu mendampingi peserta di bawah umur dalam keputusan ini."
+            "If the phone is offline, CBX can retry this report when the connection returns.",
+            "Jika HP sedang offline, CBX dapat mengirim ulang laporan saat koneksi kembali."
         ),
         dismissible = false,
         primaryAction = AppAlertAction(
-            label = tr("Agree & continue", "Setuju & lanjutkan"),
-            onClick = onAgree
+            label = tr("Agree & send", "Setuju & kirim"),
+            onClick = onSend
         ),
         secondaryActions = listOf(
             AppAlertAction(
-                label = tr("Continue locally", "Lanjutkan secara lokal"),
-                onClick = onDecline
+                label = tr("Cancel", "Batal"),
+                onClick = onCancel
             )
         ),
         modifier = modifier.testTag(TelegramDisclosureDialogTestTags.Dialog)

@@ -9,7 +9,6 @@ import com.coblax.examlock.AlarmAcknowledgeType
 import com.coblax.examlock.AppSwitchStatus
 import com.coblax.examlock.BuildConfig
 import com.coblax.examlock.ClipboardRuntimeStatus
-import com.coblax.examlock.ExamParticipantContext
 import com.coblax.examlock.FakeLocationRuntimeStatus
 import com.coblax.examlock.GeofenceRuntimeStatus
 import com.coblax.examlock.IntegrityCheckResult
@@ -66,19 +65,5 @@ internal fun redactTelegramContextText(raw: String?): String {
 }
 
 internal fun formatDiagnosticEvent(event: DiagnosticEvent): String {
-    val sessionPart = event.sessionElapsedMs?.let { " | session=${it}ms" } ?: ""
-    val detailsPart = event.details
-        .takeIf { it.isNotBlank() && it != "-" }
-        ?.let { " | ${redactTelegramContextText(it)}" }
-        ?: ""
-    return "${event.timestamp} | ${event.level} | ${event.code} | screen=${event.screen} | app=${event.appElapsedMs}ms$sessionPart$detailsPart"
-}
-
-internal fun ExamParticipantContext.appendTelegramLines(builder: StringBuilder) {
-    builder.appendLine("Peserta: ${displayName.orEmpty().ifBlank { "-" }}")
-    builder.appendLine("User ID: ${userId.orEmpty().ifBlank { "-" }}")
-    builder.appendLine("Username: ${username.orEmpty().ifBlank { "-" }}")
-    builder.appendLine("Role: ${role.orEmpty().ifBlank { "-" }}")
-    builder.appendLine("Kelas: ${kodeKelas.orEmpty().ifBlank { "-" }}")
-    builder.appendLine("Ruang: ${kodeRuang.orEmpty().ifBlank { "-" }}")
+    return "${event.timestamp} | ${event.level} | ${event.code}"
 }

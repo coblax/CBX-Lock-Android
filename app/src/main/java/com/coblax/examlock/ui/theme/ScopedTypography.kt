@@ -24,7 +24,7 @@ internal data class AppTextStyleSet(
     val button: TextStyle
 )
 
-private val ScopedFontFamily = FontFamily.SansSerif
+private val ScopedFontFamily: FontFamily = BundledAppFontFamily
 
 internal val DefaultAppTextStyles = AppTextStyleSet(
     screenTitle = TextStyle(

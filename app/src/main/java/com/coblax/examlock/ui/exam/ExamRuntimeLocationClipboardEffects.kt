@@ -104,7 +104,7 @@ internal fun RuntimeLocationAndClipboardEffects(
 
         while (flowUiState.examSessionStarted.value && (geofenceMonitoringActive || fakeLocationMonitoringActive)) {
             delay(geofenceRuntimeRecheckIntervalMillis(lowRamProfile))
-            refreshGeofenceStatus(false, "periodic_recheck", true)
+            refreshGeofenceStatus(true, "periodic_recheck", true)
         }
     }
 
@@ -133,6 +133,7 @@ internal fun RuntimeLocationAndClipboardEffects(
             var pendingObservedSemanticSignature: String? = null
             val listener = ClipboardManager.OnPrimaryClipChangedListener {
                 val observedSnapshot = readClipboardSnapshotLite(context)
+                if (observedSnapshot.readErrorOccurred) return@OnPrimaryClipChangedListener
                 clipboardUiState.lastClipboardObservedAt.value = diagnosticTimestamp()
                 clipboardUiState.lastClipboardObservedSignature.value = null
 
@@ -170,6 +171,7 @@ internal fun RuntimeLocationAndClipboardEffects(
                 clipboardUiState.clipboardConfirmRunnable.value?.let(clipboardMainHandler::removeCallbacks)
                 val confirmRunnable = Runnable {
                     val settledSnapshot = readClipboardSnapshotLite(context)
+                    if (settledSnapshot.readErrorOccurred) return@Runnable
                     val expectedObservedFingerprint = pendingObservedFingerprint
                     val expectedObservedSemanticSignature = pendingObservedSemanticSignature
                     pendingObservedFingerprint = null
@@ -188,8 +190,7 @@ internal fun RuntimeLocationAndClipboardEffects(
                             } else {
                                 ClipboardChangeDecision.IgnoredReturnedToBaseline.diagnosticLabel()
                             }
-                        clipboardUiState.clipboardDecisionFingerprint.value = settledSnapshot.decisionFingerprint
-                        clipboardUiState.clipboardDecisionSemanticSignature.value = settledSnapshot.semanticSignature
+                        // A racing second change must not silently become the trusted baseline.
                         return@Runnable
                     }
 
@@ -217,10 +218,9 @@ internal fun RuntimeLocationAndClipboardEffects(
     }
 
     fun refreshObservedBluetooth() {
-        val wasEnabled = securityUiState.bluetoothEnabled.value
         val enabledNow = isBluetoothEnabledForExam(context)
         securityUiState.bluetoothEnabled.value = enabledNow
-        if (examSessionStarted && !bypassBluetooth && enabledNow && !wasEnabled) {
+        if (examSessionStarted && !bypassBluetooth && enabledNow && !securityUiState.showBluetoothViolationDialog.value) {
             securityUiState.bluetoothViolationCount.intValue += 1
             securityUiState.showBluetoothViolationDialog.value = true
             examAlarmController.start()

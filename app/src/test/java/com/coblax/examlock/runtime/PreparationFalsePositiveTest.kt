@@ -427,6 +427,40 @@ class PreparationFalsePositiveTest {
         assertTrue(fakeLocation(monitoringEnabled = true, permissionGranted = false).blocking)
     }
 
+    private fun fakeLocationWithFix(isMock: Boolean) = com.coblax.examlock.evaluateFakeLocationSecurity(
+        monitoringEnabled = true,
+        permissionGranted = true,
+        locationServicesEnabled = true,
+        locationSnapshot = com.coblax.examlock.LocationSnapshot(
+            latitude = -2.75,
+            longitude = 107.65,
+            accuracyMeters = 10f,
+            provider = "gps",
+            fixTimestampMs = 0L,
+            isMock = isMock
+        ),
+        fixQualityStatus = com.coblax.examlock.evaluateLocationFixQuality(null),
+        developerOptionsEnabled = true,
+        suspiciousFakeLocationPackages = listOf("com.lexa.fakegps"),
+        bypassState = com.coblax.examlock.LocationBypassState.Inactive
+    )
+
+    @Test
+    fun anInstalledFakeGpsAppWithDeveloperOptionsIsOnlyAWarning() {
+        // Owner decision: a family phone used for ride hailing carries a fake GPS app and
+        // Developer options. Without Android's mock flag on the fix, nothing is faked.
+        val status = fakeLocationWithFix(isMock = false)
+        assertEquals(com.coblax.examlock.LocationSpoofSecurityVerdict.PackageWarning, status.finalVerdict)
+        assertFalse(status.blocking)
+    }
+
+    @Test
+    fun aMockedFixStillBlocks() {
+        val status = fakeLocationWithFix(isMock = true)
+        assertEquals(com.coblax.examlock.LocationSpoofSecurityVerdict.SpoofDetected, status.finalVerdict)
+        assertTrue(status.blocking)
+    }
+
     // --- External display -------------------------------------------------------
 
     @Test

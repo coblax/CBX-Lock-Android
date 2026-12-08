@@ -113,9 +113,17 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
         )
         Button(
             onClick = {
+                if (!com.coblax.examlock.AdminAuthSession.hasActiveToken()) {
+                    feedback = TelegramConfigurationFeedback.Expired
+                    return@Button
+                }
                 busy = true
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { store.save(token, chatId); store.read() } }
+                    val result = withContext(Dispatchers.IO) { runCatching {
+                        check(com.coblax.examlock.AdminAuthSession.hasActiveToken())
+                        store.save(token, chatId)
+                        store.read()
+                    } }
                     result.onSuccess(::acceptLoaded)
                     feedback = if (result.isSuccess) TelegramConfigurationFeedback.Saved else TelegramConfigurationFeedback.Failed
                     busy = false
@@ -127,6 +135,10 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
         ) { Text(tr("Save Telegram configuration", "Simpan konfigurasi Telegram"), style = AppTextStyles.button) }
         OutlinedButton(
             onClick = {
+                if (!com.coblax.examlock.AdminAuthSession.hasActiveToken()) {
+                    feedback = TelegramConfigurationFeedback.Expired
+                    return@OutlinedButton
+                }
                 val credentials = destination?.credentials ?: return@OutlinedButton
                 val revision = TelegramDiagnosticsConsentStore.currentRevision
                 busy = true
@@ -136,7 +148,7 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
                             credentials.token, credentials.chatId,
                             "CBX Exam Lock: Telegram configuration test requested by the administrator.",
                             canSend = {
-                                BuildConfig.REMOTE_DIAGNOSTICS_ENABLED && UserAgeSession.allowsExternalServices &&
+                                com.coblax.examlock.AdminAuthSession.hasActiveToken() && BuildConfig.REMOTE_DIAGNOSTICS_ENABLED && UserAgeSession.allowsExternalServices &&
                                     revision == TelegramDiagnosticsConsentStore.currentRevision &&
                                     store.read().credentials.let { it?.token == credentials.token && it.chatId == credentials.chatId }
                             }
@@ -153,9 +165,17 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
         ) { Text(tr("Send test message", "Uji kirim"), style = AppTextStyles.button) }
         TextButton(
             onClick = {
+                if (!com.coblax.examlock.AdminAuthSession.hasActiveToken()) {
+                    feedback = TelegramConfigurationFeedback.Expired
+                    return@TextButton
+                }
                 busy = true
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { store.restoreDefault(); store.read() } }
+                    val result = withContext(Dispatchers.IO) { runCatching {
+                        check(com.coblax.examlock.AdminAuthSession.hasActiveToken())
+                        store.restoreDefault()
+                        store.read()
+                    } }
                     result.onSuccess(::acceptLoaded)
                     feedback = if (result.isSuccess) TelegramConfigurationFeedback.Restored else TelegramConfigurationFeedback.Failed
                     busy = false
@@ -167,6 +187,7 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
         ) { Text(tr("Restore bundled configuration", "Kembali ke bawaan"), style = AppTextStyles.button) }
         feedback?.let {
             Text(when (it) {
+                TelegramConfigurationFeedback.Expired -> tr("Reopen Secret Admin and sign in again.", "Buka kembali Secret Admin dan masuk ulang.")
                 TelegramConfigurationFeedback.Saved -> tr("Configuration saved securely on this phone.", "Konfigurasi disimpan terenkripsi di HP ini.")
                 TelegramConfigurationFeedback.Restored -> tr("Bundled configuration restored.", "Konfigurasi bawaan dipulihkan.")
                 TelegramConfigurationFeedback.TestSent -> tr("Test message sent.", "Pesan uji terkirim.")
@@ -176,4 +197,4 @@ internal fun TelegramDestinationEditor(storeOverride: TelegramDestinationStore? 
     }
 }
 
-private enum class TelegramConfigurationFeedback { Saved, Restored, TestSent, Failed }
+private enum class TelegramConfigurationFeedback { Saved, Restored, TestSent, Failed, Expired }

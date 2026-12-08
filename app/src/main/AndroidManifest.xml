@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Android 15+: lets ExamScreenRecordingWatcher learn when the exam window is recorded. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
     <application
         android:allowBackup="false"
@@ -90,6 +92,19 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- The app shows no emoji, so skip EmojiCompat's startup work: on phones with Play
+             services it asked them for the emoji font on every launch. Compose falls back to
+             the system emoji font when EmojiCompat is not configured. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
     </application>
 
     <!-- Declare queried packages for transparency (Android 11+ package visibility) -->
@@ -104,6 +119,50 @@
         <package android:name="re.frida.server" />
         <package android:name="org.lsposed.lspatch" />
         <package android:name="com.saurik.substrate" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.thirdparty.superuser" />
+        <package android:name="com.noshufou.android.su" />
+        <!-- Target only known recorder and virtual-space packages. -->
+        <package android:name="com.kimcy929.screenrecorder" />
+        <package android:name="com.hecorat.screenrecorder.free" />
+        <package android:name="screenrecorder.recorder.editor" />
+        <package android:name="com.duapps.recorder" />
+        <package android:name="com.mobizen.recorder" />
+        <package android:name="com.rsupport.mvagent" />
+        <package android:name="com.appsmartz.screenrecorder" />
+        <package android:name="com.vidma.recorder.pro" />
+        <package android:name="com.rec.screen.recorder" />
+        <package android:name="com.screenrecord.pro" />
+        <package android:name="com.ilos.screen" />
+        <package android:name="com.nll.screenrecorder" />
+        <package android:name="com.xinternalstudio.screenrecord" />
+        <package android:name="com.spectrl.rec" />
+        <package android:name="com.vmos.pro" />
+        <package android:name="com.lbe.parallel.intl" />
+        <package android:name="com.excelliance.dualaid" />
+        <package android:name="me.weishu.exp" />
+        <!-- Fake GPS apps (KnownFakeLocationPackageNames): shown as a warning only. -->
+        <package android:name="com.lexa.fakegps" />
+        <package android:name="com.incorporateapps.fakegps.fre" />
+        <package android:name="com.blogspot.newapphorizons.fakegps" />
+        <package android:name="com.rosteam.gpsemulator" />
+        <package android:name="com.flygps" />
+        <package android:name="com.gsmartstudio.fakegps" />
+        <package android:name="com.evezzon.fakegps" />
+        <package android:name="com.mock.mocklocations" />
+        <package android:name="com.location.test" />
+        <package android:name="com.fakegps.mock" />
+        <package android:name="com.lkr.fakelocation" />
+        <package android:name="com.theappninjas.fakegpsjoystick" />
+        <package android:name="com.fakegps.route" />
+        <package android:name="ru.gavrikov.mocklocations" />
+        <package android:name="com.divi.fakeGPS" />
+        <package android:name="com.usefullapps.fakegpslocationprofessional" />
+        <package android:name="com.ltp.pro.fakelocation" />
+        <package android:name="com.pe.fakegpsrun" />
+        <package android:name="com.fakegps.joystick.go" />
+        <package android:name="fr.dvilleneuve.lockito" />
     </queries>
 
 </manifest>

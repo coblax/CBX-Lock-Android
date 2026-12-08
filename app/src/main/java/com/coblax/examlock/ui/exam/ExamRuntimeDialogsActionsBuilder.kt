@@ -67,7 +67,6 @@ internal fun buildExamRuntimeDialogsActions(
     dismissOfflineWarningDialog: () -> Unit,
     openVpnSettings: () -> Unit,
     refreshVpnStatus: () -> Unit,
-    sendVpnReport: () -> Unit,
     dismissNetworkUnstableDialog: () -> Unit,
     dismissGeofenceViolationDialog: () -> Unit,
     dismissFakeLocationViolationDialog: () -> Unit,
@@ -96,9 +95,14 @@ internal fun buildExamRuntimeDialogsActions(
                         examSessionStarted = examSessionStarted,
                         runtimeGuardsArmed = examGuardArmed,
                         violationCount = forcedExitViolationCount,
-                        detailRef = detailRef,
+                        detailRef = com.coblax.examlock.appSwitchAlarmDetailRef(appSwitchStatus.lastTrigger, detailRef),
                         participantContext = alarmSessionIdentity.participantContext,
                         lastTrigger = appSwitchStatus.lastTrigger,
+                        lastConfirmedAt = appSwitchStatus.lastDetectedAt,
+                        appSwitchPinningAtDetection = appSwitchStatus.lastContext
+                            ?.substringAfter("lock_task=", "")
+                            ?.substringBefore(" | ")
+                            ?.takeIf { it == "active" || it == "inactive" },
                         fallbackGuardActive = appSwitchStatus.fallbackGuardActive
                     )
                 },
@@ -188,14 +192,6 @@ internal fun buildExamRuntimeDialogsActions(
                 DiagnosticEventLevel.INFO
             )
             refreshVpnStatus()
-        },
-        onSendVpnReport = {
-            recordAction(
-                "DIAGNOSTIC_SECTION_REQUESTED",
-                "Network | source=vpn_runtime_dialog",
-                DiagnosticEventLevel.INFO
-            )
-            sendVpnReport()
         },
         onAcknowledgeNetworkUnstable = {
             recordAction(

@@ -77,6 +77,9 @@ internal fun handleExamRuntimeWebViewLoadFinish(
         })();
         """.trimIndent()
     )
+    (view as? SecureExamWebView)?.let { web ->
+        web.trustedOrigin?.let { web.evaluateExamJavascriptSafely(web.pageBridge.installScript(it)) }
+    }
     view?.evaluateExamJavascriptSafely(InstallExamKeyboardScript)
     if (useBuiltInExamKeyboard) {
         hideSystemKeyboard()

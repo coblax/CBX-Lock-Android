@@ -283,21 +283,33 @@ internal object BypassStorageRepository {
         return context.getSharedPreferences(AdminPreferencesName, Context.MODE_PRIVATE)
     }
 
+    // Opening EncryptedSharedPreferences loads Tink and unwraps two keysets through the Android
+    // Keystore, which is slow on cheap phones; it used to happen 2-3 times per launch. The
+    // underlying SharedPreferences is cached per process by Android anyway, and every read
+    // still verifies the envelope MAC and counter. A failed open is not cached, so it is retried.
+    @Volatile
+    private var cachedSecurePrefs: SharedPreferences? = null
+
     private fun securePrefs(context: Context): SharedPreferences? {
-        return runCatching {
-            EncryptedSharedPreferences.create(
-                context,
-                AdminBypassSecurePreferencesName,
-                MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build(),
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }.onFailure { throwable ->
-            Log.e(BypassStorageTag, "CRITICAL: EncryptedSharedPreferences unavailable for bypass storage. " +
-                "All bypass gates will be treated as tampered (OFF).", throwable)
-        }.getOrNull()
+        cachedSecurePrefs?.let { return it }
+        synchronized(this) {
+            cachedSecurePrefs?.let { return it }
+            val appContext = context.applicationContext ?: context
+            return runCatching {
+                EncryptedSharedPreferences.create(
+                    appContext,
+                    AdminBypassSecurePreferencesName,
+                    MasterKey.Builder(appContext)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                        .build(),
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }.onFailure { throwable ->
+                Log.e(BypassStorageTag, "CRITICAL: EncryptedSharedPreferences unavailable for bypass storage. " +
+                    "All bypass gates will be treated as tampered (OFF).", throwable)
+            }.getOrNull()?.also { cachedSecurePrefs = it }
+        }
     }
 
     private fun tamperedResult(adminPrefs: SharedPreferences, reason: String): BypassStorageReadResult {

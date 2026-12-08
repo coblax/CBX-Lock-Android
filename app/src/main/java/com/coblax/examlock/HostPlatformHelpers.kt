@@ -459,27 +459,21 @@ internal fun WebView.prepareForFreshExamSession(clearHttpCache: Boolean = true) 
     }
 }
 
-internal fun WebView.attachExamParticipantCaptureBridge(
-    bridge: ExamParticipantCaptureBridge
-) {
-    removeJavascriptInterface("ExamParticipantCaptureBridge")
-    addJavascriptInterface(bridge, "ExamParticipantCaptureBridge")
+internal fun SecureExamWebView.attachExamParticipantCaptureBridge(bridge: ExamParticipantCaptureBridge) {
+    pageBridge.participant = bridge
 }
 
-internal fun WebView.attachExamNativeFullscreenBridge(
-    bridge: ExamNativeFullscreenBridge
-) {
-    removeJavascriptInterface("CBTNativeFullscreenHostBridge")
-    addJavascriptInterface(bridge, "CBTNativeFullscreenHostBridge")
+internal fun SecureExamWebView.attachExamNativeFullscreenBridge(bridge: ExamNativeFullscreenBridge) {
+    pageBridge.fullscreen = bridge
 }
 
-internal fun WebView.installExamNativeFullscreenDocumentStartScriptIfSupported() {
+internal fun SecureExamWebView.installExamNativeFullscreenDocumentStartScriptIfSupported() {
+    val origin = trustedOrigin ?: return
+    addJavascriptInterface(pageBridge, "CbxPageTransport")
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
         runCatching {
             WebViewCompat.addDocumentStartJavaScript(
-                this,
-                ExamNativeFullscreenBridgeInstallScript,
-                setOf("*")
+                this, pageBridge.installScript(origin) + "\n" + ExamNativeFullscreenBridgeInstallScript, setOf(origin)
             )
         }
     }
@@ -498,20 +492,20 @@ internal fun WebView.installExamAppKeyDocumentStartScriptIfSupported(headers: Ex
     }.getOrDefault(false)
 }
 
-internal fun WebView.detachExamParticipantCaptureBridge() {
-    removeJavascriptInterface("ExamParticipantCaptureBridge")
+internal fun SecureExamWebView.detachExamParticipantCaptureBridge() {
+    pageBridge.participant = null
+    removeJavascriptInterface("CbxPageTransport")
 }
 
-internal fun WebView.detachExamNativeFullscreenBridge() {
-    removeJavascriptInterface("CBTNativeFullscreenHostBridge")
+internal fun SecureExamWebView.detachExamNativeFullscreenBridge() {
+    pageBridge.fullscreen = null
 }
 
 internal fun SecureExamWebView.attachExamKeyboardBridge(
     bridge: ExamKeyboardBridge,
     onHideSystemKeyboard: (() -> Unit)? = null
 ) {
-    removeJavascriptInterface("ExamKeyboardBridge")
-    addJavascriptInterface(bridge, "ExamKeyboardBridge")
+    pageBridge.keyboard = bridge
     if (onHideSystemKeyboard == null) {
         setOnTouchListener(null)
     } else {
@@ -526,7 +520,7 @@ internal fun SecureExamWebView.attachExamKeyboardBridge(
 }
 
 internal fun SecureExamWebView.detachExamKeyboardBridge() {
-    removeJavascriptInterface("ExamKeyboardBridge")
+    pageBridge.keyboard = null
     setOnTouchListener(null)
 }
 

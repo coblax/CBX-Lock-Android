@@ -1,5 +1,11 @@
 package com.coblax.examlock.ui.app
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.coblax.examlock.ExamQrIssuer
+import com.coblax.examlock.ReviewedExamQr
+import com.coblax.examlock.requiresIssuer
+import com.coblax.examlock.ui.admin.QrAdminApproval
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
@@ -336,7 +342,7 @@ internal fun AppHostRuntimeContent(
     var activeExamPayload by rememberSaveable(stateSaver = ExamQrPayloadSaver) {
         mutableStateOf(null as ExamQrPayload?)
     }
-    var pendingScanConfirmPayload by remember { mutableStateOf<ExamQrPayload?>(null) }
+    var pendingScanConfirmPayload by remember { mutableStateOf<ReviewedExamQr?>(null) }
     var pendingScanConfirmError by remember { mutableStateOf<String?>(null) }
     var pendingScanConfirmInFlight by remember { mutableStateOf(false) }
     var pendingDirectLinkSaveLog by rememberSaveable { mutableStateOf<String?>(null) }
@@ -634,7 +640,9 @@ internal fun AppHostRuntimeContent(
         )
     }
 
-    fun confirmPendingScanPayload(payload: ExamQrPayload) {
+    fun confirmPendingScanPayload(review: ReviewedExamQr) {
+        val payload = review.payload
+        if (pendingScanConfirmPayload !== review || !review.authorizedBy(ExamQrIssuer.trusted(context))) return
         if (pendingScanConfirmInFlight) {
             return
         }
@@ -920,9 +928,9 @@ internal fun AppHostRuntimeContent(
 
     fun handleExamQrRawPayload(rawPayload: String) {
         coroutineScope.launch {
-            val payload = runCatching {
+            val review = runCatching {
                 withContext(Dispatchers.Default) {
-                    ExamQrCodec.decrypt(rawPayload)
+                    ExamQrIssuer.read(rawPayload)
                 }
             }.getOrElse {
                 adminFlowViewModel.dispatch(
@@ -931,6 +939,13 @@ internal fun AppHostRuntimeContent(
                 return@launch
             }
 
+            val payload = review.payload
+            if (payload.requiresIssuer && review.fingerprint == null) {
+                adminFlowViewModel.dispatch(AdminFlowUiAction.SetScanErrorMessage(localized(uiLanguage,
+                    "Ask the administrator to recreate this privileged QR with a signature.",
+                    "Minta admin membuat ulang QR khusus ini dengan tanda tangan.")))
+                return@launch
+            }
             try {
                 val activeSettings = loadCurrentAdminSettings()
                     .withExamQrBypasses(payload.securityBypasses)
@@ -961,7 +976,7 @@ internal fun AppHostRuntimeContent(
                 ) {
                     ExamScheduleValidationResult.Valid -> {
                         pendingScanConfirmError = null
-                        pendingScanConfirmPayload = payload
+                        pendingScanConfirmPayload = review
                     }
 
                     ExamScheduleValidationResult.NotStarted -> {
@@ -1326,7 +1341,11 @@ internal fun AppHostRuntimeContent(
             )
         }
 
-        pendingScanConfirmPayload?.let { payload ->
+        pendingScanConfirmPayload?.let { review ->
+            val payload = review.payload
+            val issuer = review.fingerprint
+            val needsTrust = !review.authorizedBy(ExamQrIssuer.trusted(context))
+            var approving by remember(review) { mutableStateOf(false) }
             val geofenceInfo = when (payload.locationPolicy?.shapeType) {
                 GeofenceShapeType.Circle -> tr(
                     "Circle · ${payload.locationPolicy.effectiveCircleCenters.size} ${if (payload.locationPolicy.effectiveCircleCenters.size == 1) "center" else "centers"} · radius ${payload.locationPolicy.radiusMeters} m",
@@ -1388,7 +1407,12 @@ internal fun AppHostRuntimeContent(
                     }
                 },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (needsTrust) {
+                            Text(tr("Admin only. Compare the full fingerprint with the issuing phone. Approval replaces the trusted issuer and authorizes future signed QRs from this issuer.",
+                                "Khusus admin. Cocokkan seluruh fingerprint dengan HP penerbit. Persetujuan mengganti penerbit tepercaya dan mengizinkan QR bertanda tangan berikutnya dari penerbit ini."))
+                            Text(issuer.orEmpty())
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
@@ -1568,7 +1592,7 @@ internal fun AppHostRuntimeContent(
                 confirmButton = {
                     Button(
                         onClick = {
-                        confirmPendingScanPayload(payload)
+                            if (needsTrust) approving = true else confirmPendingScanPayload(review)
                         },
                         enabled = !pendingScanConfirmInFlight,
                         shape = RoundedCornerShape(UiTokens.RadiusSm),
@@ -1582,6 +1606,7 @@ internal fun AppHostRuntimeContent(
                         Text(
                             text = when {
                                 pendingScanConfirmInFlight -> tr("Processing...", "Memproses...")
+                                needsTrust -> tr("Admin approval", "Persetujuan admin")
                                 payload.saveToDirectLink -> tr(
                                     "Yes, save & continue",
                                     "Ya, simpan & lanjut"
@@ -1608,6 +1633,18 @@ internal fun AppHostRuntimeContent(
                     }
                 }
             )
+            if (approving && issuer != null) {
+                androidx.compose.runtime.key(review) {
+                    QrAdminApproval(onDismiss = { approving = false }, onApproved = {
+                        approving = false
+                        if (pendingScanConfirmPayload === review && ExamQrIssuer.trust(context, issuer)) {
+                            confirmPendingScanPayload(review)
+                        } else {
+                            pendingScanConfirmError = localized(uiLanguage, "Approval failed.", "Persetujuan gagal.")
+                        }
+                    })
+                }
+            }
         }
 
         if (pendingRecoveryNoticeTitle != null && pendingRecoveryNoticeMessage != null) {

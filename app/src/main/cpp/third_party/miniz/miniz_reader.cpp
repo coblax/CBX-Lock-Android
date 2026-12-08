@@ -81,13 +81,13 @@ bool ParseDexEntries(const std::vector<uint8_t>& zipBytes, std::vector<ZipEntryI
 
     const uint32_t centralDirectorySize = ReadUInt32(zipBytes, eocdOffset + 12U);
     const uint32_t centralDirectoryOffset = ReadUInt32(zipBytes, eocdOffset + 16U);
-    if (centralDirectoryOffset + centralDirectorySize > zipBytes.size()) {
+    if (centralDirectoryOffset > zipBytes.size() || centralDirectorySize > zipBytes.size() - centralDirectoryOffset) {
         return false;
     }
 
     size_t cursor = centralDirectoryOffset;
-    const size_t end = centralDirectoryOffset + centralDirectorySize;
-    while (cursor + 46U <= end) {
+    const size_t end = cursor + centralDirectorySize;
+    while (end - cursor >= 46U) {
         if (ReadUInt32(zipBytes, cursor) != kCentralDirectorySignature) {
             return false;
         }
@@ -99,7 +99,7 @@ bool ParseDexEntries(const std::vector<uint8_t>& zipBytes, std::vector<ZipEntryI
         const uint16_t commentLength = ReadUInt16(zipBytes, cursor + 32U);
         const uint32_t localHeaderOffset = ReadUInt32(zipBytes, cursor + 42U);
         const size_t recordSize = 46U + fileNameLength + extraLength + commentLength;
-        if (cursor + recordSize > end) {
+        if (recordSize > end - cursor) {
             return false;
         }
         const std::string entryName(
@@ -129,7 +129,7 @@ bool UpdateDigestWithEntry(
     const ZipEntryInfo& entry,
     Sha256* digest
 ) {
-    if (entry.local_header_offset + 30U > zipBytes.size()) {
+    if (entry.local_header_offset > zipBytes.size() || zipBytes.size() - entry.local_header_offset < 30U) {
         return false;
     }
     if (ReadUInt32(zipBytes, entry.local_header_offset) != kLocalHeaderSignature) {
@@ -137,8 +137,11 @@ bool UpdateDigestWithEntry(
     }
     const uint16_t fileNameLength = ReadUInt16(zipBytes, entry.local_header_offset + 26U);
     const uint16_t extraLength = ReadUInt16(zipBytes, entry.local_header_offset + 28U);
-    const size_t dataOffset = entry.local_header_offset + 30U + fileNameLength + extraLength;
-    if (dataOffset + entry.compressed_size > zipBytes.size()) {
+    const size_t headerEnd = static_cast<size_t>(entry.local_header_offset) + 30U;
+    const size_t extra = static_cast<size_t>(fileNameLength) + extraLength;
+    if (extra > zipBytes.size() - headerEnd) return false;
+    const size_t dataOffset = headerEnd + extra;
+    if (entry.compressed_size > zipBytes.size() - dataOffset) {
         return false;
     }
 

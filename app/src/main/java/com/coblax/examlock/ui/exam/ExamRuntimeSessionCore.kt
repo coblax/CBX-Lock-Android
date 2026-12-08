@@ -396,6 +396,7 @@ internal class ExamRuntimeSessionCore(
             currentViolationCount,
             violation.violationCount.coerceAtLeast(1)
         )
+        val firstSignal = !pendingForcedExitViolation
         pendingForcedExitViolation = true
         showForcedExitAlarm = true
         accessibilityGuardLastReason = violation.reason
@@ -403,13 +404,15 @@ internal class ExamRuntimeSessionCore(
         accessibilityGuardLastEventType = violation.eventType
         accessibilityGuardLastDetectedAt = violation.detectedAt
         accessibilityGuardAlarmSeverity = violation.severity.name
-        lastAppSwitchTrigger = AppSwitchSignal.AccessibilityGuard.diagnosticLabel()
-        lastAppSwitchAt = violation.detectedAt ?: diagnosticTimestamp()
         val details = buildAccessibilityGuardViolationDetails(
             currentAppSwitchEventDetails(AppSwitchSignal.AccessibilityGuard),
             violation
         )
-        lastAppSwitchContext = details
+        if (firstSignal) {
+            lastAppSwitchTrigger = AppSwitchSignal.AccessibilityGuard.diagnosticLabel()
+            lastAppSwitchAt = violation.detectedAt ?: diagnosticTimestamp()
+            lastAppSwitchContext = details
+        }
         recordAction(
             accessibilityGuardEventCodeForReason(violation.reason),
             details,

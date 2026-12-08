@@ -6,8 +6,15 @@ import android.view.accessibility.AccessibilityManager
 import com.coblax.examlock.config.RiskyAccessibilityKeywords
 
 
+// Exact components only. Google TalkBack (screen reader) reads the page aloud; it cannot open
+// other apps past screen pinning and its screenshot-based image descriptions fail on the
+// FLAG_SECURE exam window. Its package (Android Accessibility Suite) also holds Accessibility
+// Menu, Switch Access and Select to Speak, which stay blocked: they can trigger Assistant,
+// launch apps or act for the student. Owner decision, no field data on other services yet.
 private val AllowedAccessibilityServiceComponents = setOf(
-    "com.eset.ems2.gp/com.eset.commoncore.core.accessibility.CoreAccessibilityService"
+    "com.eset.ems2.gp/com.eset.commoncore.core.accessibility.CoreAccessibilityService",
+    "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService",
+    "com.google.android.marvin.talkback/.TalkBackService"
 )
 
 private val AllowedAccessibilityPackages = setOf(

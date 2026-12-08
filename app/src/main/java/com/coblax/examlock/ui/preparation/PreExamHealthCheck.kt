@@ -353,13 +353,6 @@ private fun buildLocationHealthItem(input: PreExamHealthCheckInput): PreExamHeal
             detail = "Geofence=${geofenceStatus.finalVerdict.diagnosticLabel()}, fake-location=${fakeStatus.finalVerdict.diagnosticLabel()}.",
             quickFix = "Grant precise location, enable location services, and turn off mock-location tools."
         )
-        fakeStatus.warningOnly && input.fakeLocationRuntimeStatus.securityStatus.developerOptionsEnabled -> PreExamHealthItem(
-            category = PreExamHealthCategory.Location,
-            verdict = PreExamHealthVerdict.Blocking,
-            title = "Location / Fake Location",
-            detail = "A suspicious fake-location package is installed and Developer Options are enabled — elevated spoofing risk.",
-            quickFix = "Uninstall fake GPS apps and disable Developer Options before starting the exam."
-        )
         fakeStatus.warningOnly -> PreExamHealthItem(
             category = PreExamHealthCategory.Location,
             verdict = PreExamHealthVerdict.Warning,

@@ -93,7 +93,9 @@ internal data class ExamRuntimeChromeActions(
     /** Runs [ExamSiteInfoProbeScript] on the exam page; null when there is no page. */
     val probeExamSite: ((String?) -> Unit) -> Unit = { it(null) },
     /** The built-in keyboard's close button. */
-    val onDismissKeyboard: () -> Unit = {}
+    val onDismissKeyboard: () -> Unit = {},
+    /** Telegram help from the stall card: the page cannot reach the exam server's reports. */
+    val onRequestStallHelp: () -> Unit = {}
 )
 
 /**
@@ -108,16 +110,23 @@ internal fun ExamWebErrorOverlay(
     modifier: Modifier = Modifier,
     stallAttempt: Int = 0,
     stallReport: ExamStallReport? = null,
-    onRestartApp: () -> Unit = {}
+    onRestartApp: () -> Unit = {},
+    onSendHelp: () -> Unit = {}
 ) {
     val reload = AppAlertAction(tr("Reload", "Muat ulang"), onRetry)
     val restart = AppAlertAction(tr("Restart app", "Mulai ulang aplikasi"), onRestartApp)
     // After a stall, restarting the app is offered; from the second stall on it leads,
     // since reloading inside the same app process waits on the same hung connection.
-    val (primary, secondary) = when {
+    val (primary, others) = when {
         stallAttempt >= 2 -> restart to listOf(reload)
         stallAttempt == 1 -> reload to listOf(restart)
         else -> reload to emptyList()
+    }
+    // A stalled page is when the exam server cannot be relied on to record anything.
+    val secondary = if (stallAttempt > 0 && com.coblax.examlock.ui.LocalTelegramDiagnosticsEnabled.current) {
+        others + AppAlertAction(tr("Send help via Telegram", "Kirim bantuan via Telegram"), onSendHelp)
+    } else {
+        others
     }
     AppAlertDialogContent(
         tone = UiStatusTone.Danger,

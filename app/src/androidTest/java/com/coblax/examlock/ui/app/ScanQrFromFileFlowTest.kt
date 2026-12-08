@@ -102,6 +102,11 @@ class ScanQrFromFileFlowTest {
             true
         )
 
+        val firstScreen = waitForAny("User age group", "Kelompok usia pengguna", "Scan exam QR", "Pindai QR ujian")
+        if (firstScreen == "User age group" || firstScreen == "Kelompok usia pengguna") {
+            clickWhenShown("Under 13", "Di bawah 13 tahun")
+            composeRule.onNodeWithText(if (firstScreen == "User age group") "Continue" else "Lanjutkan").performClick()
+        }
         clickWhenShown("Scan exam QR", "Pindai QR ujian")
         clickWhenShown("File QR", "QR File", "File")
         waitForAny("Review Exam QR", "Review QR Ujian")

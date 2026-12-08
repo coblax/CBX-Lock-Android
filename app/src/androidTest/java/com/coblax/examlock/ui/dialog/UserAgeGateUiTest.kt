@@ -28,7 +28,7 @@ class UserAgeGateUiTest {
             }
         }
         composeRule.onNodeWithText("Continue").assertIsNotEnabled()
-        composeRule.onNodeWithText("Under 13").performClick()
+        composeRule.onNodeWithText("Under 13").performScrollTo().performClick()
         composeRule.onNodeWithText("Continue").performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(UserAgeGroup.Under13, chosen) }
         composeRule.onNodeWithText("Privacy policy").performScrollTo().assertIsDisplayed()
@@ -42,24 +42,29 @@ class UserAgeGateUiTest {
                 UserAgeGate { _, remember -> remembered = remember }
             }
         }
-        composeRule.onNodeWithText("13 or older").performClick()
+        composeRule.onNodeWithText("13 or older").performScrollTo().performClick()
         composeRule.onNodeWithText("Remember my choice on this device").performScrollTo().performClick()
         composeRule.onNodeWithText("Continue").performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(true, remembered) }
     }
 
     @Test
-    fun localReportingChoiceIsAvailable() {
-        var continuedLocally = false
+    fun cancellingManualHelpDoesNotSendAReport() {
+        var cancelled = false
+        var sent = false
         composeRule.setContent {
             COBLAXEXAMLOCKTheme(themeMode = ThemeMode.Light) {
-                TelegramAuditProminentDisclosureDialog(
-                    onAgree = {},
-                    onDecline = { continuedLocally = true }
+                TelegramHelpConfirmationDialog(
+                    sectionLabel = "WebView",
+                    onSend = { sent = true },
+                    onCancel = { cancelled = true }
                 )
             }
         }
-        composeRule.onNodeWithText("Continue locally").performClick()
-        composeRule.runOnIdle { assertEquals(true, continuedLocally) }
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.runOnIdle {
+            assertEquals(true, cancelled)
+            assertEquals(false, sent)
+        }
     }
 }

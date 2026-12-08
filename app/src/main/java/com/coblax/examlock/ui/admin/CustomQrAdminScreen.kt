@@ -1,5 +1,8 @@
 package com.coblax.examlock.ui.admin
 
+import com.coblax.examlock.requiresIssuer
+import com.coblax.examlock.ExamQrIssuer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -190,7 +193,36 @@ internal fun CustomQrAdminScreen(
         onGeneratedQrPayloadChange(null)
     }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var toSign by remember { mutableStateOf<ExamQrPayload?>(null) }
+    var signing by remember { mutableStateOf(false) }
+    val signingError = tr("Could not sign the QR on this device.", "QR tidak dapat ditandatangani di HP ini.")
+    val fingerprintLabel = tr("Issuer fingerprint. Compare on the student's phone.", "Fingerprint penerbit. Cocokkan di HP siswa.")
+
+    fun finishQr(encrypted: String, fingerprint: String? = null) {
+        if (!QrCodeGenerator.canEncode(encrypted)) return failGeneration(qrTooLargeMessage)
+        onGeneratedQrPayloadChange(encrypted)
+        onGenerationStatusChange(if (fingerprint == null) qrCreatedMessage else "$fingerprintLabel\n$fingerprint")
+        onGenerationIsErrorChange(false)
+    }
+
+    toSign?.let { pending ->
+        QrAdminApproval(onDismiss = { toSign = null }, onApproved = {
+            toSign = null
+            signing = true
+            scope.launch {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { ExamQrIssuer.issue(pending) }
+                }
+                signing = false
+                result.onSuccess { (qr, fingerprint) -> finishQr(qr, fingerprint) }
+                    .onFailure { failGeneration(signingError) }
+            }
+        })
+    }
+
     fun generateQr() {
+        if (signing) return
         examStepMessage()?.let { return failGeneration(it) }
         val normalizedExamUrl = normalizedCustomQrExamUrl(draft) ?: return failGeneration(invalidExamUrlMessage)
         if (customQrScheduleProblem(draft.startTime, draft.endTime, System.currentTimeMillis()) ==
@@ -218,13 +250,7 @@ internal fun CustomQrAdminScreen(
             minAppVersionName = if (draft.requireCurrentAppVersion) BuildConfig.VERSION_NAME else "",
             appUpdateUrl = updateUrl
         )
-        val encrypted = ExamQrCodec.encrypt(payload)
-        if (!QrCodeGenerator.canEncode(encrypted)) {
-            return failGeneration(qrTooLargeMessage)
-        }
-        onGeneratedQrPayloadChange(encrypted)
-        onGenerationStatusChange(qrCreatedMessage)
-        onGenerationIsErrorChange(false)
+        if (payload.requiresIssuer) toSign = payload else finishQr(ExamQrCodec.encrypt(payload))
     }
 
     if (showCircleMapEditor || showPolygonMapEditor) {

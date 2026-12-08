@@ -91,6 +91,8 @@ internal fun refreshExamRuntimeKeyboardSecurity(
     }
 
     if (triggerViolation && !useBuiltInExamKeyboard && lastKeyboardAllowed && !allowedNow) {
+        // Acknowledging the alarm must not re-enable an untrusted IME during the exam.
+        if (examSessionStarted) callbacks.setUseBuiltInExamKeyboard(true)
         callbacks.recordAction(
             "KEYBOARD_POLICY_VIOLATION",
             latestPackage,
@@ -309,18 +311,8 @@ internal fun refreshExamRuntimeDeviceIntegritySecurity(
             examAlarmController.start()
         }
 
-        if (!bypassAdb && !callbacks.getDeveloperOptionsEnabled() && latestAdbInspection.developerOptionsEnabled) {
-            callbacks.recordAction(
-                "DEVELOPER_OPTIONS_ENABLED_DURING_EXAM",
-                adbReportDetail(latestAdbInspection),
-                DiagnosticEventLevel.SECURITY
-            )
-            callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Developer Mode Active", "Developer Mode Aktif"))
-            callbacks.setSecurityIssueDialogMessage(
-                localized(uiLanguage, "Developer Mode was detected while the exam is running. Disable it before continuing.", "Developer Mode terdeteksi aktif saat ujian berjalan. Nonaktifkan sebelum melanjutkan.")
-            )
-            examAlarmController.start()
-        }
+        // Developer options alone no longer raise the alarm (owner decision); turning on
+        // USB or wireless debugging below still does.
 
         if (!bypassAdb && !callbacks.getAdbEnabled() && latestAdbInspection.adbEnabled) {
             callbacks.recordAction(
@@ -600,9 +592,6 @@ internal class ExamRuntimeSecurityOps(
             uiLanguage = uiLanguage,
             mainActivity = mainActivity,
             adminSettings = adminSettings,
-            payload = payload,
-            effectiveExamUserAgent = adminSettings.effectiveExamUserAgent(),
-            participantContext = participantContext,
             lowRamProfile = lowRamProfile,
             lockTaskBridge = lockTaskBridge,
             screenPinningMode = screenPinningMode,
@@ -723,7 +712,11 @@ internal class ExamRuntimeSecurityOps(
                     adminUiState.bugReportFeedbackTitle.value = title
                     adminUiState.bugReportFeedbackMessage.value = message
                 }
-            )
+            ),
+            // Help asked from a stalled page: what hung goes with the network report.
+            examPageStallReport = flowUiState.lastStallReport.value.takeIf {
+                section == DiagnosticSection.Network && flowUiState.webViewErrorMessage.value != null
+            }
         )
     }
 }

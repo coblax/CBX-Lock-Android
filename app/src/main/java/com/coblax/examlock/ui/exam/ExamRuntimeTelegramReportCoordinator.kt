@@ -64,9 +64,6 @@ internal fun launchExamRuntimeTelegramSectionReport(
     uiLanguage: UiLanguage,
     mainActivity: MainActivity?,
     adminSettings: AdminSettings,
-    payload: ExamQrPayload,
-    effectiveExamUserAgent: String,
-    participantContext: ExamParticipantContext?,
     lowRamProfile: LowRamProfile,
     lockTaskBridge: ActivityLockTaskBridge,
     screenPinningMode: ScreenPinningMode,
@@ -145,7 +142,8 @@ internal fun launchExamRuntimeTelegramSectionReport(
     bypassDisplayMirror: Boolean,
     bypassMultiWindow: Boolean,
     dpcRuntimeStatus: DpcRuntimeStatus,
-    callbacks: ExamRuntimeTelegramReportCallbacks
+    callbacks: ExamRuntimeTelegramReportCallbacks,
+    examPageStallReport: ExamStallReport? = null
 ) {
     if (callbacks.isSendingSection()) {
         return
@@ -236,10 +234,6 @@ internal fun launchExamRuntimeTelegramSectionReport(
             sendTelegramSectionReport(
                 context = context,
                 section = section,
-                examName = payload.examName,
-                examUserAgent = effectiveExamUserAgent,
-                examUserAgentSource = if (adminSettings.usesDefaultExamUserAgent()) "default" else "custom",
-                participantContext = participantContext,
                 examSessionStarted = examSessionStarted,
                 examRuntimeGuardsArmed = examGuardArmed,
                 adminOverridesSummary = adminOverridesSummary,
@@ -322,12 +316,30 @@ internal fun launchExamRuntimeTelegramSectionReport(
                 multiWindowViolationCount = securityUiState.multiWindowViolationCount.intValue,
                 multiWindowDialogActive = securityUiState.showMultiWindowViolationDialog.value,
                 dpcRuntimeStatus = dpcRuntimeStatus,
-                compactReport = lowRamProfile.telegramCompactReport
-            ).onSuccess {
-                callbacks.recordAction("DIAGNOSTIC_SECTION_SENT", section.name, DiagnosticEventLevel.INFO)
+                compactReport = lowRamProfile.telegramCompactReport,
+                examPageStallLines = examPageStallReport?.let { stall ->
+                    buildExamStallSummaryLines(
+                        report = stall,
+                        language = UiLanguage.Indonesian,
+                        clockText = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT)
+                            .format(java.util.Date(stall.wallClockMs))
+                    )
+                }.orEmpty()
+            ).onSuccess { status ->
+                val queued = status == com.coblax.examlock.runtime.TelegramHelpDelivery.Queued
+                callbacks.recordAction(
+                    if (queued) "DIAGNOSTIC_SECTION_QUEUED" else "DIAGNOSTIC_SECTION_SENT",
+                    section.name,
+                    DiagnosticEventLevel.INFO
+                )
                 callbacks.showFeedback(
-                    localized(uiLanguage, "Diagnostics sent", "Diagnostik terkirim"),
-                    localized(
+                    if (queued) localized(uiLanguage, "Report queued", "Laporan diantrekan")
+                    else localized(uiLanguage, "Diagnostics sent", "Diagnostik terkirim"),
+                    if (queued) localized(
+                        uiLanguage,
+                        "CBX will retry sending the report when the connection returns.",
+                        "CBX akan mencoba mengirim laporan saat koneksi kembali."
+                    ) else localized(
                         uiLanguage,
                         "$sectionLabel diagnostics have been sent to Telegram.",
                         "Diagnostik $sectionLabel sudah dikirim ke Telegram."

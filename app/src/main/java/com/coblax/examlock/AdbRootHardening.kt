@@ -36,8 +36,11 @@ internal data class AdbInspection(
     val wirelessAdbRawValue: String,
     val adbSecureProperty: String
 ) {
+    // Developer options alone do not block (owner decision): students on slow phones turn
+    // them on to shorten animations. The access risk is USB or wireless debugging; mock
+    // location is caught by the location's own mock flag.
     val blocking: Boolean
-        get() = developerOptionsEnabled || adbEnabled || wirelessAdbEnabled
+        get() = adbEnabled || wirelessAdbEnabled
 
     val insecureSystemProperty: Boolean
         get() = adbSecureProperty == "0"

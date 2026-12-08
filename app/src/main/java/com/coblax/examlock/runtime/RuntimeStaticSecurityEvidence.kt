@@ -4,10 +4,10 @@ internal fun buildScreenRecorderRuntimeEvidence(
     packages: List<String>,
     violationCount: Int
 ): String = buildList {
-    add("Detection method: known_package lookup + keyword_scan package scan")
-    add("Detected package count: ${packages.size}")
+    add("Detection method: WindowManager screen recording callback (Android 15+)")
     add("Runtime violation count: $violationCount")
-    add("Detected packages:")
+    add("Installed recorder app count: ${packages.size}")
+    add("Installed recorder apps:")
     if (packages.isEmpty()) {
         add("- no visible recorder package detected")
     } else {

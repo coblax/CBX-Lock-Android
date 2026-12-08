@@ -68,6 +68,8 @@ internal class ExamRuntimeRenderedUiCallbacks(
             deviceQuirkProfile = deviceQuirkProfile,
             lastTrustedRuntimeChromeActionElapsedMs = lastTrustedRuntimeChromeActionElapsedMsState.value,
             lastTrustedRuntimeChromeActionReason = lastTrustedRuntimeChromeActionReasonState.value,
+            lastObscuredTouchBlockedElapsedMs = securityUiState.lastObscuredTouchBlockedElapsedMs.value,
+            onObscuredTouchBlocked = { securityUiState.lastObscuredTouchBlockedElapsedMs.value = it },
             currentOverlayEventDetails = { signal, extraContext -> runtimeDiagnosticsOps.currentOverlayEventDetails(signal, extraContext) },
             recordAction = { code, details, level -> runtimeDiagnosticsOps.recordAction(code, details, level) },
             recordOverlayEvent = { code, signal, level, extraContext -> runtimeDiagnosticsOps.recordOverlayEvent(code, signal, level, extraContext) },
@@ -251,7 +253,6 @@ internal class ExamRuntimeRenderedUiCallbacks(
     fun onConfirmPendingSection(section: DiagnosticSection) {
         adminUiState.pendingSection.value = null
         com.coblax.examlock.persistence.TelegramDiagnosticsConsentStore.grantManualConsent(componentActivity)
-        com.coblax.examlock.runtime.TelegramMessageQueueHolder.initialize(componentActivity)
         launchTelegramSectionReport(section)
     }
 

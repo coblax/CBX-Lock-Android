@@ -33,7 +33,8 @@ internal fun buildExamRuntimeChromeActionsForSession(
     toggleBuiltInKeyboardShift: () -> Unit,
     requestAppRestart: () -> Unit = {},
     probeExamSite: ((String?) -> Unit) -> Unit = { it(null) },
-    dismissBuiltInKeyboard: () -> Unit = {}
+    dismissBuiltInKeyboard: () -> Unit = {},
+    requestStallHelp: () -> Unit = {}
 ): ExamRuntimeChromeActions {
     return ExamRuntimeChromeActions(
         onRetryLoading = {
@@ -142,6 +143,11 @@ internal fun buildExamRuntimeChromeActionsForSession(
         onDismissKeyboard = {
             markTrustedRuntimeChromeAction("built_in_keyboard_dismiss")
             dismissBuiltInKeyboard()
+        },
+        onRequestStallHelp = {
+            // The confirmation is a dialog window: trusted, so it is not an app switch.
+            markTrustedRuntimeChromeAction("stall_help")
+            requestStallHelp()
         },
         onRestartApp = {
             markTrustedRuntimeChromeAction("app_restart")

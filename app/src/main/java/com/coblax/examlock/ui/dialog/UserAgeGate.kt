@@ -62,8 +62,8 @@ internal fun UserAgeGate(onContinue: (UserAgeGroup, Boolean) -> Unit) {
             )
             Text(
                 tr(
-                    "CBX checks device security and clipboard changes. Exams with an area restriction also use location. The school's portal processes exam participation. A parent, guardian, or authorized school representative should assist minors.",
-                    "CBX memeriksa keamanan perangkat dan perubahan clipboard. Ujian dengan batas area juga memakai lokasi. Portal sekolah memproses pengerjaan ujian. Orang tua, wali, atau perwakilan sekolah yang berwenang perlu mendampingi peserta di bawah umur."
+                    "CBX checks device security and clipboard changes. Exams with an area restriction also use location. The school's portal processes participation and can receive exam security events. CBX sends Telegram diagnostics when you request help and confirm. A parent, guardian, or authorized school representative should assist minors.",
+                    "CBX memeriksa keamanan perangkat dan perubahan clipboard. Ujian dengan batas area juga memakai lokasi. Portal sekolah memproses pengerjaan ujian dan dapat menerima catatan keamanan ujian. CBX mengirim diagnostik Telegram saat Anda meminta bantuan dan menyetujuinya. Orang tua, wali, atau perwakilan sekolah yang berwenang perlu mendampingi peserta di bawah umur."
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Justify,

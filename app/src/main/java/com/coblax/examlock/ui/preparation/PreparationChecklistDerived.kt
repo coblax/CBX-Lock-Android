@@ -125,9 +125,7 @@ internal fun buildPreparationChecklistReadiness(
     val fakeLocationReady =
         bypass.bypassFakeLocation ||
             !location.fakeLocationRuntimeStatus.securityStatus.monitoringEnabled ||
-            (!location.fakeLocationRuntimeStatus.securityStatus.blocking &&
-                !(location.fakeLocationRuntimeStatus.securityStatus.warningOnly &&
-                    location.fakeLocationRuntimeStatus.securityStatus.developerOptionsEnabled))
+            !location.fakeLocationRuntimeStatus.securityStatus.blocking
     val overlayReady = bypass.bypassOverlay || !runtimeSecurity.overlayRiskResult.hasBlockingRisk
     val overlayBlockingReady =
         bypass.bypassOverlay || !runtimeSecurity.overlayRiskResult.hasBlockingRisk
@@ -170,7 +168,7 @@ internal fun buildPreparationChecklistReadiness(
             networkReachableReady &&
             scheduleReady &&
             signatureReady &&
-            screenRecorderReady &&
+            // screenRecorderReady is only a warning (an installed recorder app records black).
             displayMirrorReady &&
             multiWindowReady &&
             reverseEngineeringReady &&
@@ -255,7 +253,6 @@ internal fun resolveFirstBlockingReason(
     if (!readiness.geofenceReady) return if (en) "Geofence check not passed" else "Pemeriksaan geofence belum lulus"
     if (!readiness.fakeLocationReady) return if (en) "Fake location risk detected" else "Risiko lokasi palsu terdeteksi"
     if (!readiness.overlayReady) return if (en) "Overlay risk detected" else "Risiko overlay terdeteksi"
-    if (!readiness.screenRecorderReady) return if (en) "Screen recorder detected" else "Screen recorder terdeteksi"
     if (!readiness.displayMirrorReady) return if (en) "External display detected" else "Layar eksternal terdeteksi"
     if (!readiness.multiWindowReady) return if (en) "Multi-window mode active" else "Mode multi-window aktif"
     if (!readiness.startHealthReady) return if (en) "Pre-exam health check not passed" else "Health check sebelum ujian belum lulus"

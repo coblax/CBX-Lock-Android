@@ -125,8 +125,10 @@ android {
         targetSdk = 36
         versionCode = 391
         versionName = "3.3.19"
+        // Phones are ARM. x86_64 (emulators only) is added to every build type except release
+        // in finalizeDsl below, which saves ~0.9 MB in the APK students install.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         externalNativeBuild {
             cmake {
@@ -246,6 +248,20 @@ android {
     lint {
         lintConfig = file("lint.xml")
     }
+    // App text lives in code (tr/localized), so only library strings use Android resources.
+    // Dropping the other ~80 languages of Maps/Places/Material shrinks resources.arsc.
+    androidResources {
+        localeFilters += listOf("en", "in")
+    }
+}
+
+androidComponents {
+    // Runs after the baseline profile plugin has copied release into its own build types
+    // (nonMinifiedRelease, benchmarkRelease, ...), so those keep x86_64 for the emulator.
+    finalizeDsl { extension ->
+        extension.buildTypes
+            .filter { it.name != "release" }
+            .forEach { it.ndk.abiFilters += "x86_64" }    }
 }
 
 composeCompiler {

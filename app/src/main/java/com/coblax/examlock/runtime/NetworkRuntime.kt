@@ -232,7 +232,14 @@ internal fun getNetworkDiagnostics(context: Context): NetworkDiagnostics {
         isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
         isCaptivePortal = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
         isMetered = connectivityManager.isActiveNetworkMetered,
-        isVpnActive = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        isVpnActive = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            runCatching {
+                @Suppress("DEPRECATION")
+                connectivityManager.allNetworks.any { network ->
+                    network != activeNetwork && connectivityManager.getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+            }.getOrDefault(false),
         isAirplaneModeEnabled = isAirplaneModeEnabled,
         notRoaming = if (isCellular && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)

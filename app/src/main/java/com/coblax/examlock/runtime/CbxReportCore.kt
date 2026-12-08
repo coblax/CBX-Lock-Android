@@ -101,8 +101,12 @@ private val ExactKinds: Map<String, String> = mapOf(
     "SCREEN_PINNING_LOST_DURING_EXAM" to "sematan_lepas",
     "SCREEN_PINNING_BYPASSED" to "sematan_lepas",
     "APP_SWITCH_DETECTED" to "pindah_aplikasi",
+    "ACCESSIBILITY_GUARD_APP_SWITCH_DETECTED" to "pindah_aplikasi",
+    "ACCESSIBILITY_GUARD_NOTIFICATION_SHADE_DETECTED" to "lainnya",
+    "ACCESSIBILITY_GUARD_SYSTEM_PANEL_DETECTED" to "lainnya",
+    "ACCESSIBILITY_GUARD_SERVICE_DISABLED" to "aksesibilitas",
+    com.coblax.examlock.AppSwitchVisibilityInterruptedCode to "lainnya",
     "OVERLAY_TOUCH_DETECTED" to "overlay",
-    "OVERLAY_VIOLATION_ACKNOWLEDGED" to "overlay",
     "MULTI_WINDOW_DETECTED" to "layar_terbagi",
     "SCREEN_RECORDER_DETECTED" to "rekam_layar",
     "DISPLAY_MIRROR_DETECTED" to "mirroring",
@@ -117,7 +121,6 @@ private val ExactKinds: Map<String, String> = mapOf(
     "KEYBOARD_POLICY_VIOLATION" to "keyboard",
     "ADB_ENABLED_DURING_EXAM" to "adb",
     "WIRELESS_ADB_ENABLED_DURING_EXAM" to "adb",
-    "DEVELOPER_OPTIONS_ENABLED_DURING_EXAM" to "adb",
     "NETWORK_VPN_DETECTED" to "vpn",
     "DEVICE_TIME_DRIFT_DETECTED" to "jam_hp",
     "DEVICE_TIME_AUTO_DISABLED" to "jam_hp",
@@ -177,6 +180,18 @@ private val FreeToken = Regex("^[A-Za-z0-9_-]{1,40}$")
 internal fun cbxReportDetail(code: String, details: String, unknownKind: Boolean): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     val notes = ArrayList<String>()
+    if (code == "EXAM_PAGE_STALLED") {
+        out["kode"] = code
+        // Never forward free-form DNS, pending resource names or resolver output.
+        for (field in details.split(" | ")) {
+            val key = field.substringBefore('=')
+            val value = field.substringAfter('=', "")
+            if (key in setOf("attempt", "webview_updated_after_boot", "validated", "ipv6") &&
+                (value.toIntOrNull() != null || value == "yes" || value == "no")
+            ) out[key] = value
+        }
+        return out
+    }
     out["kode"] = code
     if (unknownKind) out["jenisAsli"] = code.lowercase(Locale.ROOT)
     for (raw in details.split(" | ", "\n", ";")) {
@@ -520,7 +535,10 @@ internal fun classifyCbxReportProbe(httpStatus: Int, body: String?, location: St
     if (httpStatus in 300..399) {
         val moved = runCatching { java.net.URI(location.orEmpty()) }.getOrNull()
         val from = runCatching { java.net.URI(target) }.getOrNull()
-        // Only a move of the API itself (scheme/port change); a redirect to a login page = not CBX.
+        // Only allow a standard HTTP to HTTPS upgrade on the same host.
+        if (!from?.scheme.equals("http", true) || !moved?.scheme.equals("https", true) ||
+            from?.port !in setOf(-1, 80) || moved?.port !in setOf(-1, 443) || moved?.rawUserInfo != null
+        ) return CbxReportProbe.Absent
         if (moved?.host == null || from?.host == null || !moved.host.equals(from.host, ignoreCase = true) ||
             moved.path?.trimEnd('/') != CbxReportPath
         ) return CbxReportProbe.Absent

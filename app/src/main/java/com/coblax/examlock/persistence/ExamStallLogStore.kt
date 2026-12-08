@@ -82,21 +82,78 @@ internal object ExamStallLogStore {
      * ("Akun ini sedang dipakai di perangkat lain"), and answers not yet sent wait in
      * IndexedDB. Wiping them turned "restart the app" into "call the proctor".
      */
-    fun markKeepWebViewSession(context: Context, nowMillis: Long, keepForMillis: Long = KeepSessionMillis) {
-        prefs(context).edit(commit = true) { putLong(KeyKeepSessionUntil, nowMillis + keepForMillis) }
+    private const val KeyProof = "recovery_proof"
+    private const val KeyAttempt = "recovery_attempt"
+    private var unlockedScope: String? = null
+
+    private fun proof(scope: String, code: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$scope/$code".toByteArray()).joinToString("") { "%02x".format(it) }
+
+    fun markKeepWebViewSession(context: Context, nowMillis: Long, scope: String, code: String) {
+        unlockedScope = null
+        prefs(context).edit(commit = true) {
+            putString(KeyScope, scope)
+            putString(KeyProof, proof(scope, code))
+            remove(KeyAttempt)
+            putLong(KeyKeepSessionUntil, nowMillis + KeepSessionMillis)
+            putLong(KeyElapsed, android.os.SystemClock.elapsedRealtime())
+        }
     }
 
-    /** True once if a stall restart asked to keep the session and it has not expired. */
-    fun takeKeepWebViewSession(context: Context, nowMillis: Long): Boolean {
+    fun forgetRecovery(context: Context) {
+        unlockedScope = null
+        prefs(context).edit(commit = true) {
+            remove(KeyScope)
+            remove(KeyProof)
+            remove(KeyAttempt)
+            remove(KeyKeepSessionUntil)
+            remove(KeyElapsed)
+        }
+    }
+
+    fun pendingScope(context: Context, nowMillis: Long = System.currentTimeMillis()): String? {
         val prefs = prefs(context)
+        val age = android.os.SystemClock.elapsedRealtime() - prefs.getLong(KeyElapsed, -1L)
         val until = prefs.getLong(KeyKeepSessionUntil, 0L)
-        if (until <= 0L) return false
-        prefs.edit(commit = true) { remove(KeyKeepSessionUntil) }
-        return shouldKeepWebViewSession(until, nowMillis)
+        if (age !in 0 until KeepSessionMillis || !shouldKeepWebViewSession(until, nowMillis)) return null
+        return prefs.getString(KeyScope, null)?.takeIf { it.isNotEmpty() }
     }
 
+    fun unlock(context: Context, scope: String, code: String): Boolean {
+        if (pendingScope(context) != scope) return false
+        val prefs = prefs(context)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < prefs.getLong(KeyAttempt, 0L)) return false
+        if (prefs.getString(KeyProof, null) != proof(scope, code)) {
+            prefs.edit(commit = true) { putLong(KeyAttempt, now + 5000L) }
+            return false
+        }
+        unlockedScope = scope
+        return true
+    }
+
+    fun lockRecovery() { unlockedScope = null }
+
+    @Synchronized
+    fun takeKeepWebViewSession(context: Context, nowMillis: Long, scope: String): Boolean {
+        if (pendingScope(context, nowMillis) != scope || unlockedScope != scope) return false
+        forgetRecovery(context)
+        return true
+    }
+
+    private const val KeyScope = "keep_session_scope"
+    private const val KeyElapsed = "keep_session_elapsed"
     private const val KeyKeepSessionUntil = "keep_session_until"
     private const val KeepSessionMillis = 30 * 60_000L
+}
+
+internal fun recoveryScope(payload: com.coblax.examlock.ExamQrPayload): String {
+    // Direct links are rebuilt with fresh timestamps. Their stable identity is the saved URL.
+    val fields = if (payload.locationPolicySource != com.coblax.examlock.LocationPolicySource.CustomQr) listOf(payload.examUrl)
+        else listOf(payload.examUrl, payload.examName, payload.startDateTime, payload.endDateTime, payload.timezoneId)
+    val input = fields.joinToString("") { "${it.length}:$it" }
+    return java.security.MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        .joinToString("") { "%02x".format(it) }
 }
 
 internal fun shouldKeepWebViewSession(keepUntilMillis: Long, nowMillis: Long): Boolean =

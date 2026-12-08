@@ -200,6 +200,7 @@ internal class ExamRuntimeStartExamController(
                 recordAction(code = code, details = details, level = level)
             }
         )
+        examRuntimeRecoveryState = ExamRuntimeRecoveryState.Idle
     }
 
     suspend fun prepareCleanExamWebViewSessionForStart(): Boolean {
@@ -209,6 +210,9 @@ internal class ExamRuntimeStartExamController(
         }
         updateStartExamPreflight(StartExamPreflightStep.PreparingWebView)
         val prepared = prepareCleanExamWebViewSessionForStart(
+            recoveryScope = com.coblax.examlock.persistence.recoveryScope(payload),
+            keepStorageForRendererRetry = examRuntimeRecoveryState == ExamRuntimeRecoveryState.ReadyToRetry,
+            onRestartRecoveryAccepted = { examRuntimeRecoveryState = ExamRuntimeRecoveryState.ReadyToRetry },
             context = context,
             existingWebView = webViewInstance,
             lowRamProfile = lowRamProfile,
@@ -330,7 +334,6 @@ internal class ExamRuntimeStartExamController(
             return
         }
         showStartExamPreflight()
-        examRuntimeRecoveryState = ExamRuntimeRecoveryState.Idle
         try {
             runExamRuntimeStartPrechecks(
                 context = context,

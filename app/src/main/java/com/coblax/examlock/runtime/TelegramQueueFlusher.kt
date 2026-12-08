@@ -72,9 +72,16 @@ internal class TelegramQueueFlusher(
         Log.i(QueueFlusherTag, "Flushing ${pending.size} queued messages")
 
         for (entry in pending) {
+            val authorized = {
+                canSend() &&
+                    TelegramDiagnosticsConsentStore.permitsMessage(context, entry.requiresAuditConsent) &&
+                    com.coblax.examlock.persistence.TelegramDestinationStore.get(context).read().credentials.let {
+                        it?.token == entry.token && it.chatId == entry.chatId
+                    }
+            }
+            if (!authorized()) continue
             rateLimiter.acquire()
-
-            val result = retryExecutor.execute(entry.token, entry.chatId, entry.message, canSend)
+            val result = retryExecutor.execute(entry.token, entry.chatId, entry.message, authorized)
             if (result.isSuccess) {
                 queue.remove(entry.id)
             } else {

@@ -349,7 +349,7 @@ class PreparationStateSlicingTest {
             preparationState(
                 device = deviceState().copy(
                     usingBuiltInExamKeyboard = true,
-                    reinstallApkFixNeeded = true
+                    signatureMismatchDetected = true
                 )
             )
         )
@@ -618,9 +618,6 @@ class PreparationStateSlicingTest {
             ),
             PreparationCategory.DeviceLock to preparationState(
                 device = deviceState().copy(isScreenPinningActive = false)
-            ),
-            PreparationCategory.RuntimeSecurity to preparationState(
-                runtimeSecurity = runtimeSecurityState().copy(screenRecorderPackages = listOf("recorder.app"))
             ),
             PreparationCategory.RuntimeSecurity to preparationState(
                 runtimeSecurity = runtimeSecurityState().copy(
@@ -1034,6 +1031,11 @@ class PreparationStateSlicingTest {
             overview.status(PreparationCategory.RuntimeInteraction).issues
                 .any { it.key == "overlay_shield_failed" && it.blocking }
         )
+        // Its message says to reinstall the official app, so the card carries that button.
+        assertTrue(
+            overview.status(PreparationCategory.RuntimeInteraction).actions
+                .any { it.buttonLabel() == "Install Official APK" }
+        )
     }
 
     /** Health categories with their own readiness flag are not double-gated. */
@@ -1056,11 +1058,11 @@ class PreparationStateSlicingTest {
     }
 
     /**
-     * The fake-location app only blocks while Developer options are on, so "turn off
-     * mock location" alone could not clear it. The message names the real fixes.
+     * An installed fake GPS app is a warning, even with Developer options on (owner
+     * decision): family phones used for ride hailing carry one. Only the mock flag blocks.
      */
     @Test
-    fun fakeLocationAppMessageNamesTheAppAndTheRealFix() {
+    fun installedFakeLocationAppIsANamedWarningNotABlock() {
         val fake = fakeLocationRuntimeStatus().let { base ->
             base.copy(
                 securityStatus = base.securityStatus.copy(
@@ -1075,11 +1077,60 @@ class PreparationStateSlicingTest {
             preparationState(location = locationState(fakeLocationRuntimeStatus = fake))
         )
 
-        assertFalse(readiness.fakeLocationReady)
+        assertTrue(readiness.fakeLocationReady)
         val issue = overview.status(PreparationCategory.Location).issues
             .single { it.key == "fake_location_app" }
+        assertFalse(issue.blocking)
         assertTrue(issue.message!!.contains("com.lexa.fakegps"))
-        assertTrue(issue.message!!.contains("Developer options"))
+    }
+
+    /**
+     * A changed APK used to leave a "must fix" card with no button, and a signature mismatch
+     * only got one when an admin link was set. The handler covers a missing link itself.
+     */
+    @Test
+    fun everyApkIntegrityFailureOffersTheOfficialApkButton() {
+        listOf(
+            preparationState(
+                runtimeSecurity = runtimeSecurityState().copy(
+                    integrityDetected = true,
+                    integritySummary = "dex_hash_mismatch"
+                )
+            ),
+            preparationState(device = deviceState().copy(signatureMismatchDetected = true))
+        ).forEach { state ->
+            val (_, overview) = overviewFor(state)
+            val integrity = overview.status(PreparationCategory.DeviceIntegrity)
+            assertTrue(integrity.issues.any { it.key == "apk_integrity" && it.blocking })
+            assertTrue(integrity.actions.any { it.buttonLabel() == "Install Official APK" })
+        }
+
+        val bypassed = preparationState(
+            runtimeSecurity = runtimeSecurityState().copy(
+                integrityDetected = true,
+                integrityBypassActive = true
+            )
+        )
+        assertTrue(
+            overviewFor(bypassed).second.status(PreparationCategory.DeviceIntegrity).actions
+                .none { it.buttonLabel() == "Install Official APK" }
+        )
+    }
+
+    /** Owner decision: an installed recorder records the FLAG_SECURE exam window black. */
+    @Test
+    fun installedScreenRecorderIsANamedWarningNotABlock() {
+        val (readiness, overview) = overviewFor(
+            preparationState(
+                runtimeSecurity = runtimeSecurityState().copy(screenRecorderPackages = listOf("recorder.app"))
+            )
+        )
+
+        assertTrue(readiness.canStartExam)
+        val issue = overview.status(PreparationCategory.RuntimeSecurity).issues
+            .single { it.key == "screen_recorder" }
+        assertFalse(issue.blocking)
+        assertTrue(issue.message!!.contains("recorder.app"))
     }
 
     /**
@@ -1126,11 +1177,11 @@ class PreparationStateSlicingTest {
     }
 
     /**
-     * Start Exam refuses on Developer options alone. The issue used to say "USB debugging
-     * is on", so a student who turned off only USB debugging stayed blocked.
+     * Developer options alone are allowed (owner decision): students on slow phones turn them
+     * on to shorten animations. Only USB or wireless debugging blocks.
      */
     @Test
-    fun developerOptionsAloneIsNamedAndTheFixSaysToTurnThemOff() {
+    fun developerOptionsAloneDoNotBlock() {
         val device = deviceState().let { base ->
             base.copy(
                 isScreenPinningActive = false,
@@ -1140,13 +1191,34 @@ class PreparationStateSlicingTest {
                 )
             )
         }
-        val (_, overview) = overviewFor(preparationState(device = device))
+        val (readiness, overview) = overviewFor(preparationState(device = device))
+        val integrity = overview.status(PreparationCategory.DeviceIntegrity)
+
+        assertTrue(readiness.adbReady)
+        assertTrue(integrity.issues.none { it.key == "adb_enabled" })
+        assertTrue(integrity.actions.none { it.buttonLabel().startsWith("Turn Off") })
+    }
+
+    @Test
+    fun usbDebuggingStillBlocksAndTheFixNamesUsbDebugging() {
+        val device = deviceState().let { base ->
+            base.copy(
+                isScreenPinningActive = false,
+                adbInspection = base.adbInspection.copy(
+                    developerOptionsEnabled = true,
+                    developerOptionsRawValue = "1",
+                    adbEnabled = true,
+                    adbRawValue = "1"
+                )
+            )
+        }
+        val (readiness, overview) = overviewFor(preparationState(device = device))
         val integrity = overview.status(PreparationCategory.DeviceIntegrity)
         val issue = integrity.issues.single { it.key == "adb_enabled" }
 
-        assertEquals("Developer options are on", issue.title)
-        assertTrue(issue.message!!.contains("Developer options"))
-        assertTrue(integrity.actions.any { it.buttonLabel() == "Turn Off Developer Options" })
+        assertFalse(readiness.adbReady)
+        assertEquals("USB debugging is on", issue.title)
+        assertTrue(integrity.actions.any { it.buttonLabel() == "Turn Off USB Debugging" })
     }
 
     /**

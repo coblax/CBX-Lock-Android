@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 internal const val ScreenPinningMonitorWarmupIntervalMillis = 300L
 internal const val ScreenPinningMonitorSteadyIntervalMillis = 1_000L
 internal const val ScreenPinningMonitorWarmupWindowMillis = 5_000L
-private const val ScreenPinningMonitorStartupGraceMillis = 12_000L
+private const val ScreenPinningMonitorStartupGraceMillis = 2_000L
 
 internal fun screenPinningMonitorSteadyIntervalMillis(lowRamProfile: LowRamProfile): Long =
     lowRamProfile.screenPinningSteadyPollMillis
@@ -101,23 +101,16 @@ internal fun RuntimeScreenPinningMonitorEffect(
                 val sessionAgeMs = latestExamSessionStartedAtElapsedMs?.let { startedAt ->
                     (nowElapsedMs - startedAt).coerceAtLeast(0L)
                 }
-                val withinStartupGrace =
+                val withinStartupGrace = latestDeviceQuirkProfile.samsungLegacyTablet &&
                     sessionAgeMs != null && sessionAgeMs <= ScreenPinningMonitorStartupGraceMillis
 
                 if (withinStartupGrace) {
                     firstInactiveDetectedAtElapsedMs = null
-                    if (latestExamSessionStarted) {
-                        if (latestDeviceQuirkProfile.samsungLegacyTablet) {
-                            latestRecordAction(
-                                ExamRuntimeHardeningDiagnostics.ScreenPinningTransientLossRecheck,
-                                "state=${lockTaskBridge.stateLabel()}" +
-                                    " | model=${latestDeviceQuirkProfile.model}" +
-                                    " | action=startup_grace_observe_only" +
-                                    " | session_age_ms=$sessionAgeMs",
-                                DiagnosticEventLevel.WARNING
-                            )
-                        }
-                    }
+                    latestRecordAction(
+                        ExamRuntimeHardeningDiagnostics.ScreenPinningTransientLossRecheck,
+                        "state=${lockTaskBridge.stateLabel()} | action=startup_grace_observe_only | session_age_ms=$sessionAgeMs",
+                        DiagnosticEventLevel.WARNING
+                    )
                     continue
                 }
 
@@ -315,9 +308,8 @@ internal fun RuntimeScreenPinningActivationEffect(
                             clearAppSwitchSuppression()
                             return@launch
                         }
-                        finalizeExamSessionStart(true)
-                        delay(500)
                         clearAppSwitchSuppression()
+                        finalizeExamSessionStart(true)
                     } catch (throwable: Throwable) {
                         if (throwable is CancellationException) {
                             throw throwable

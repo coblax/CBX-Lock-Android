@@ -19,7 +19,6 @@ import com.coblax.examlock.FakeLocationRuntimeStatus
 import com.coblax.examlock.GeofenceRuntimeStatus
 import com.coblax.examlock.PreviousExamSessionBreadcrumbCodes
 import com.coblax.examlock.model.DiagnosticEventLevel
-import com.coblax.examlock.model.DiagnosticSection
 import com.coblax.examlock.model.NetworkReadinessStatus
 import com.coblax.examlock.model.NetworkUnstableRuntimeStatus
 import com.coblax.examlock.openBluetoothSettings
@@ -28,47 +27,41 @@ import com.coblax.examlock.ui.dialog.ExamRuntimeDialogsActions
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.launch
 
-/**
- * Unpins, then logs the restart (it survives in the stall history) and restarts the app
- * process, keeping the WebView session for the student's return. A phone that stays
- * pinned is not restarted: [onNotRestarted] clears the session the usual way and the
- * student is told how to unpin.
- */
+/** Preserve unsent answers even when Android requires manual unpinning. */
 internal suspend fun restartAppAfterExamExit(
     activity: ComponentActivity,
+    recoveryScope: String,
     reason: String,
-    recordAction: (String, String, DiagnosticEventLevel) -> Unit,
-    onNotRestarted: suspend () -> Unit = {}
+    recordAction: (String, String, DiagnosticEventLevel) -> Unit
 ) {
     val context = activity.applicationContext
-    if (!AppProcessRestarter.awaitUnpinned(activity)) {
-        runCatching { onNotRestarted() }
-        recordAction("APP_RESTART_SKIPPED", "reason=$reason | still_pinned", DiagnosticEventLevel.WARNING)
-        ExamStallLogStore.append(
-            context,
-            ExamStallLogEntry(ExamStallLogKind.Restart, System.currentTimeMillis(), note = "reason=$reason | skipped_still_pinned")
-        )
-        val indonesian = context.readSavedUiLanguage() == UiLanguage.Indonesian
-        Toast.makeText(
-            context,
-            if (indonesian) {
-                "Layar masih tersemat. Lepas sematan (tahan tombol Kembali dan Ringkasan), lalu tutup dan buka lagi CBX Lock."
-            } else {
-                "The screen is still pinned. Unpin it (hold Back and Overview), then close and reopen CBX Lock."
-            },
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
+    val canRestart = AppProcessRestarter.awaitUnpinned(activity)
     val now = System.currentTimeMillis()
     recordAction("APP_RESTARTING", "reason=$reason", DiagnosticEventLevel.WARNING)
     ExamStallLogStore.append(
         context,
         ExamStallLogEntry(ExamStallLogKind.Restart, now, note = "reason=$reason")
     )
-    ExamStallLogStore.markRestartPending(context, now)
-    ExamStallLogStore.markKeepWebViewSession(context, now)
-    AppProcessRestarter.restart(activity)
+    val code = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
+    val indonesian = context.readSavedUiLanguage() == UiLanguage.Indonesian
+    val dialog = android.app.AlertDialog.Builder(activity)
+        .setTitle(if (indonesian) "Kode pemulihan ujian" else "Exam recovery code")
+        .setMessage((if (indonesian)
+            "Ingat kode ini untuk membuka kembali ujian yang sama dalam 30 menit. Jangan bagikan kode ini."
+            else "Remember this code to reopen the same exam within 30 minutes. Keep it private.") +
+            (if (canRestart) "" else if (indonesian) "\nLepas sematan dan buka ulang aplikasi secara manual."
+                else "\nUnpin and reopen the app manually.") + "\n\n$code")
+        .setCancelable(false)
+        .setPositiveButton(if (!canRestart) "OK" else if (indonesian) "Mulai ulang" else "Restart") { _, _ ->
+            val confirmedAt = System.currentTimeMillis()
+            ExamStallLogStore.markKeepWebViewSession(context, confirmedAt, recoveryScope, code)
+            if (canRestart) {
+                ExamStallLogStore.markRestartPending(context, confirmedAt)
+                AppProcessRestarter.restart(activity)
+            }
+        }.create()
+    dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    dialog.show()
 }
 
 internal fun buildRuntimeDialogsActionsForSession(
@@ -101,12 +94,12 @@ internal fun buildRuntimeDialogsActionsForSession(
     currentNetworkEventDetails: (String, NetworkReadinessStatus, String?) -> String,
     openVpnSettings: () -> Unit,
     refreshVpnStatus: (String) -> Unit,
-    requestSectionReport: (DiagnosticSection) -> Unit,
     refreshBluetoothSecurity: (Boolean) -> Unit,
     clearExamSessionOnExit: suspend (String, Boolean) -> Result<Unit>,
     writePreviousSessionBreadcrumb: (String, String) -> Unit,
     onExit: () -> Unit,
-    examAlarmController: ExamAlarmController
+    examAlarmController: ExamAlarmController,
+    recoveryScope: String = ""
 ): ExamRuntimeDialogsActions {
     return buildExamRuntimeDialogsActions(
         forcedExitViolationCount = securityUiState.forcedExitViolationCount.intValue,
@@ -154,7 +147,6 @@ internal fun buildRuntimeDialogsActionsForSession(
         dismissOfflineWarningDialog = { networkUiState.showOfflineWarningDialog.value = false },
         openVpnSettings = openVpnSettings,
         refreshVpnStatus = { refreshVpnStatus("vpn_runtime_dialog") },
-        sendVpnReport = { requestSectionReport(DiagnosticSection.Network) },
         dismissNetworkUnstableDialog = {
             networkUiState.showNetworkUnstableDialog.value = false
         },
@@ -198,6 +190,8 @@ internal fun buildRuntimeDialogsActionsForSession(
                     flowUiState.unresolvedStall.value -> "exit_after_stall"
                     else -> null
                 }
+                // Disposal must still unpin and release the view, but must not erase recovery data.
+                flowUiState.restartAfterExitRequested.value = restartReason != null
                 val exitReason = if (restartReason != null) "app_restart" else "footer_home_confirm"
                 componentActivity.lifecycleScope.launch(exitExceptionHandler) {
                     try {
@@ -229,10 +223,10 @@ internal fun buildRuntimeDialogsActionsForSession(
                     // After onExit: the exam screen leaves and unpins; the restart waits for that.
                     if (restartReason != null) {
                         restartAppAfterExamExit(
+                            recoveryScope = recoveryScope,
                             activity = componentActivity,
                             reason = restartReason,
                             recordAction = recordAction,
-                            onNotRestarted = { clearExamSessionOnExit("app_restart_skipped", true) }
                         )
                     }
                 }

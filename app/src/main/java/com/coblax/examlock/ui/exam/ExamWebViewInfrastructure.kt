@@ -35,6 +35,8 @@ internal class SecureExamWebView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
     private val onObscuredTouchDetected: (ExamOverlayTouchSignal) -> Boolean = { true }
 ) : WebView(context, attrs, defStyleAttr) {
+    val pageBridge = ExamPageBridge()
+    var trustedOrigin: String? = null
     var requestedExamUrl: String? = null
     val navigationState = ExamWebViewNavigationState()
     private val pendingConnectionRetryCallbacks = mutableSetOf<Runnable>()
@@ -76,8 +78,12 @@ internal class SecureExamWebView @JvmOverloads constructor(
         return super.performClick()
     }
 
+    fun mayAutomaticallyRetry(url: String): Boolean =
+        examOrigin(url) != null && examOrigin(url) == (trustedOrigin ?: examOrigin(requestedExamUrl))
+
     fun postConnectionRetry(delayMillis: Long, retryUrl: String) {
         cancelPendingConnectionRetries()
+        if (!mayAutomaticallyRetry(retryUrl)) return
         var callback: Runnable? = null
         callback = Runnable {
             pendingConnectionRetryCallbacks.remove(callback)

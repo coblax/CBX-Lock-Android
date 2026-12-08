@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val TelegramOfflineQueueMaxAgeMillis = 24L * 60L * 60L * 1_000L
-internal const val TelegramQueuePrivacyVersion = 3
+internal const val TelegramQueuePrivacyVersion = 5
 
 internal data class QueuedTelegramMessage(
     val id: String,
@@ -15,7 +15,8 @@ internal data class QueuedTelegramMessage(
     val chatId: String,
     val message: String,
     val enqueuedAt: Long,
-    val attemptCount: Int = 0
+    val attemptCount: Int = 0,
+    val requiresAuditConsent: Boolean = false
 )
 
 internal class TelegramPersistentQueue(
@@ -28,9 +29,9 @@ internal class TelegramPersistentQueue(
     private val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val lock = QueueLock
 
-    fun enqueue(entry: QueuedTelegramMessage, canEnqueue: () -> Boolean = { true }) {
-        synchronized(lock) {
-            if (!canEnqueue()) return
+    fun enqueue(entry: QueuedTelegramMessage, canEnqueue: () -> Boolean = { true }): Boolean {
+        return synchronized(lock) {
+            if (entry.requiresAuditConsent || !canEnqueue()) return@synchronized false
             val entries = ensureLoaded()
             pruneExpiredLocked(entries)
             while (entries.size >= maxSize) {
@@ -38,6 +39,7 @@ internal class TelegramPersistentQueue(
             }
             entries.add(entry)
             persistEntries(entries)
+            true
         }
     }
 
@@ -145,6 +147,7 @@ internal fun serializeTelegramQueueForDisk(entries: List<QueuedTelegramMessage>)
             put("destination", telegramDestinationFingerprint(entry.token, entry.chatId))
             put("id", entry.id)
             put("message", entry.message)
+            put("requiresAuditConsent", entry.requiresAuditConsent)
             put("enqueuedAt", entry.enqueuedAt)
             put("attemptCount", entry.attemptCount)
         })
@@ -161,7 +164,8 @@ internal fun deserializeTelegramQueueFromDisk(
     val entries = mutableListOf<QueuedTelegramMessage>()
     for (i in 0 until array.length()) {
         val obj = array.getJSONObject(i)
-        if (obj.optInt("privacyVersion", 0) != TelegramQueuePrivacyVersion) continue
+        if (obj.optInt("privacyVersion", 0) != TelegramQueuePrivacyVersion ||
+            obj.optBoolean("requiresAuditConsent", true)) continue
         val token = fallbackToken()
         val chatId = fallbackChatId()
         if (token.isBlank() || chatId.isBlank() ||

@@ -8,6 +8,9 @@ import kotlin.math.abs
 
 internal const val DeviceTimeDriftThresholdMillis = 120_000L
 
+// How long one network time reading may confirm the clock (see inspectDeviceTimeSecurity).
+private const val DeviceTimeNetworkConfirmMaxAgeMillis = 6 * 60 * 60 * 1000L
+
 internal data class DeviceTimeBaseline(
     val wallClockMillis: Long,
     val elapsedRealtimeMillis: Long
@@ -55,12 +58,12 @@ internal data class DeviceTimeSecurityStatus(
         get() = bypassState == DeviceTimeBypassState.Active
 
     /**
-     * A clock change seen while automatic date, time and zone are all on: most likely the
-     * student just turned them back on as told, so network time is worth asking before blocking.
+     * A block that network time can clear: a clock change (most likely the student just turned
+     * automatic time back on as told) or automatic date/time/zone being off while the clock
+     * itself may be right. Network time is worth asking before blocking.
      */
     val clockChangeMayBeAFix: Boolean
-        get() = finalVerdict == DeviceTimeSecurityVerdict.ClockDriftDetected &&
-            autoTimeEnabled && autoTimeZoneEnabled
+        get() = finalVerdict != DeviceTimeSecurityVerdict.Safe
 
     val blocking: Boolean
         get() = !bypassActive && finalVerdict != DeviceTimeSecurityVerdict.Safe
@@ -108,7 +111,13 @@ internal fun inspectDeviceTimeSecurity(
         nowWallClockMillis = nowWallClockMillis,
         nowElapsedRealtimeMillis = nowElapsedRealtimeMillis,
         acceptedCorrectionMillis = DeviceTimeClockCorrection.acceptedOffsetMillis,
-        trustedNetworkNowMillis = TrustedNetworkTimeCoordinator.cachedNowMillis(nowElapsedRealtimeMillis)
+        // A network time snapshot moves on with elapsedRealtime, which the user cannot change,
+        // so it stays accurate long after the 10-minute refresh window; reusing it for a whole
+        // exam keeps a manual-but-correct clock from flapping to blocked every 10 minutes.
+        trustedNetworkNowMillis = TrustedNetworkTimeCoordinator.cachedNowMillis(
+            nowElapsedRealtimeMillis = nowElapsedRealtimeMillis,
+            maxAgeMillis = DeviceTimeNetworkConfirmMaxAgeMillis
+        )
     )
     if (status.acceptedClockCorrectionMillis != 0L) {
         DeviceTimeClockCorrection.accept(status.acceptedClockCorrectionMillis)
@@ -148,16 +157,16 @@ internal fun evaluateDeviceTimeSecurityStatus(
         (nowElapsedRealtimeMillis - baseline.elapsedRealtimeMillis) +
         acceptedCorrectionMillis
     val clockDriftMillis = abs(nowWallClockMillis - expectedWallClockMillis)
-    // A jump to a clock that network time confirms, with automatic time and zone on, is the
-    // student fixing the clock, not spoofing it: there is nothing wrong left to exploit.
+    // A clock that network time confirms is right, so there is nothing wrong left to exploit:
+    // a jump to it is the student fixing the clock, and automatic date/time/zone being off
+    // does not matter (owner decision). A later manual change breaks the confirmation again.
     val clockConfirmedByNetwork = trustedNetworkNowMillis != null &&
         abs(nowWallClockMillis - trustedNetworkNowMillis) <= DeviceTimeDriftThresholdMillis
-    val clockChangeAccepted = clockDriftMillis > DeviceTimeDriftThresholdMillis &&
-        autoTimeEnabled && autoTimeZoneEnabled && clockConfirmedByNetwork
+    val clockChangeAccepted = clockDriftMillis > DeviceTimeDriftThresholdMillis && clockConfirmedByNetwork
     val clockDriftDetected = clockDriftMillis > DeviceTimeDriftThresholdMillis && !clockChangeAccepted
     val finalVerdict = when {
-        !autoTimeEnabled -> DeviceTimeSecurityVerdict.AutoTimeDisabled
-        !autoTimeZoneEnabled -> DeviceTimeSecurityVerdict.AutoTimeZoneDisabled
+        !autoTimeEnabled && !clockConfirmedByNetwork -> DeviceTimeSecurityVerdict.AutoTimeDisabled
+        !autoTimeZoneEnabled && !clockConfirmedByNetwork -> DeviceTimeSecurityVerdict.AutoTimeZoneDisabled
         clockDriftDetected -> DeviceTimeSecurityVerdict.ClockDriftDetected
         else -> DeviceTimeSecurityVerdict.Safe
     }

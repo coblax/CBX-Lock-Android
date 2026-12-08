@@ -149,6 +149,7 @@ internal fun AppNonHomeRouteHost(
         AppScreen.ExamWebView -> {
             val payload = activeExamPayload
             if (payload != null) {
+                if (!recoveryAccessGranted(payload, onExamExit)) return
                 val activeSettings = adminSettingsSnapshot()
                 ExamWebViewScreen(
                     payload = payload,

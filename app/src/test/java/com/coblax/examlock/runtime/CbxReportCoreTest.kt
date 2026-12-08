@@ -32,6 +32,10 @@ class CbxReportCoreTest {
     fun mapsKnownCodesAndPrefixes() {
         assertEquals("pindah_aplikasi", cbxReportKindFor("APP_SWITCH_DETECTED"))
         assertEquals("sematan_lepas", cbxReportKindFor("SCREEN_PINNING_LOST_DURING_EXAM"))
+        assertEquals("pindah_aplikasi", cbxReportKindFor("APP_SWITCH_DETECTED"))
+        assertEquals("lainnya", cbxReportKindFor(com.coblax.examlock.AppSwitchVisibilityInterruptedCode))
+        assertEquals("pindah_aplikasi", cbxReportKindFor("ACCESSIBILITY_GUARD_APP_SWITCH_DETECTED"))
+        assertEquals("lainnya", cbxReportKindFor("ACCESSIBILITY_GUARD_SYSTEM_PANEL_DETECTED"))
         assertEquals("integritas", cbxReportKindFor("TAMPER_HOOK_DETECTED"))
         assertEquals("integritas", cbxReportKindFor("ROOT_BYPASS_TAMPER_DETECTED"))
         assertEquals("sesi_mulai", cbxReportKindFor("CBX_SESSION_STARTED"))
@@ -297,6 +301,12 @@ class CbxReportCoreTest {
         assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(302, null, "http://exam.sch.id/login", t))
         assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(301, null, "https://other.id/api/lock/laporan", t))
         assertEquals(CbxReportProbe.Moved("https://exam.sch.id"), classifyCbxReportProbe(301, null, "https://exam.sch.id/api/lock/laporan", t))
+        val secure = "https://exam.sch.id"
+        for (origin in listOf(t, "$secure:8443", "https://other.id")) {
+            assertEquals(CbxReportProbe.Absent, classifyCbxReportProbe(302, null, "$origin/api/lock/laporan", secure))
+        }
+        assertEquals(mapOf("kode" to "EXAM_PAGE_STALLED", "attempt" to "1"),
+            cbxReportDetail("EXAM_PAGE_STALLED", "attempt=1 | dns=private | pending=host | resolve=address", false))
         assertEquals(CbxReportProbe.Temporary, classifyCbxReportProbe(502, "<html>Bad gateway</html>", null, t))
         assertEquals(CbxReportProbe.Temporary, classifyCbxReportProbe(503, null, null, t))
     }
