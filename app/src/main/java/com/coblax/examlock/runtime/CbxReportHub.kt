@@ -66,6 +66,8 @@ internal object CbxReportHub {
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var wake = Channel<Unit>(Channel.CONFLATED)
+    /** Network is back (NETWORK_OFFLINE_RECOVERED): ends an offline backoff wait at once. */
+    @Volatile private var onlineWake = Channel<Unit>(Channel.CONFLATED)
 
     private var appContext: Context? = null
     private var loopJob: Job? = null
@@ -88,6 +90,9 @@ internal object CbxReportHub {
     @Volatile private var profileName: String = "normal"
     @Volatile private var lastPesertaId: Int? = null
     @Volatile private var sendAll: Boolean = false
+    /** Batch limits for this session: the server's GET values, halved after each 413. */
+    @Volatile private var maxEventsPerPost: Int = CbxReportMaxEventsPerPost
+    @Volatile private var maxBytesPerPost: Int = CbxReportMaxBytes
     private var sequence = 0L
     /** Latest bypass state from the exam screen, and the one this session already reported. */
     @Volatile private var bypassState: CbxReportBypassState? = null
@@ -168,6 +173,7 @@ internal object CbxReportHub {
      */
     fun onDiagnostic(code: String, details: String, level: DiagnosticEventLevel) {
         val currentSession = session ?: return
+        if (cbxReportIsBackOnline(code)) onlineWake.trySend(Unit)
         if (paused) return
         runCatching {
             val limit = cbxReportQueueLimit(tier)
@@ -295,6 +301,9 @@ internal object CbxReportHub {
         synchronized(lock) {
             loopJob?.cancel()
             wake = Channel(Channel.CONFLATED)
+            onlineWake = Channel(Channel.CONFLATED)
+            maxEventsPerPost = CbxReportMaxEventsPerPost
+            maxBytesPerPost = CbxReportMaxBytes
             val mySession = session ?: return
             loopJob = scope.launch { runLoop(mySession) }
         }
@@ -321,7 +330,7 @@ internal object CbxReportHub {
                     failures += 1
                     saveStatus("offline", queueSize())
                     persistIfDue(severe = false)
-                    waitFor(cbxReportRetryMillis(failures, networkError = true), wakeable = false)
+                    waitForNetwork(cbxReportRetryMillis(failures, networkError = true))
                     continue
                 }
                 when (val probe = classifyCbxReportProbe(answer.status, answer.body, answer.location, target)) {
@@ -350,6 +359,8 @@ internal object CbxReportHub {
                         failures = 0
                         discovery = probe.discovery
                         sendAll = probe.discovery.sendAll
+                        maxEventsPerPost = minOf(maxEventsPerPost, probe.discovery.maxEvents)
+                        maxBytesPerPost = minOf(maxBytesPerPost, probe.discovery.maxBytes)
                         if (!probe.discovery.enabled) {
                             pauseAndClear("NONAKTIF")
                             waitFor(CbxReportDisabledRecheckMillis, wakeable = false)
@@ -384,8 +395,13 @@ internal object CbxReportHub {
                     pauseAndClear("NONAKTIF")
                     waitFor(outcome.retryAfterMillis, wakeable = false)
                 }
-                is CbxReportOutcome.Retry -> waitFor(outcome.retryAfterMillis, wakeable = false)
-                is CbxReportOutcome.DropBatch -> waitFor(1_000L)
+                is CbxReportOutcome.Retry -> if (outcome.busy) {
+                    failures += 1
+                    waitFor(cbxReportBusyRetryMillis(failures, outcome.retryAfterMillis), wakeable = false)
+                } else {
+                    waitFor(outcome.retryAfterMillis, wakeable = false)
+                }
+                is CbxReportOutcome.DropBatch, is CbxReportOutcome.TooLarge -> waitFor(1_000L)
                 is CbxReportOutcome.StopSession -> {
                     synchronized(lock) { queue.clear() }
                     return
@@ -394,7 +410,7 @@ internal object CbxReportHub {
                     // Unreachable: keep the queue on disk now and then, back off up to 2 min.
                     failures += 1
                     persistIfDue(severe = false)
-                    waitFor(cbxReportRetryMillis(failures, networkError = true), wakeable = false)
+                    waitForNetwork(cbxReportRetryMillis(failures, networkError = true))
                 }
             }
         }
@@ -442,7 +458,7 @@ internal object CbxReportHub {
         val device = device(context)
         val batch = synchronized(lock) {
             if (!sendAll) queue.removeAll { it.detail.containsKey("jenisAsli") }
-            cbxReportBatch(queue, now, device, heartbeat)
+            cbxReportBatch(queue, now, device, heartbeat, maxEventsPerPost, maxBytesPerPost)
         }
         val body = buildCbxReportBody(now, device, heartbeat, batch)
         val ids = batch.mapTo(HashSet()) { it.id }
@@ -455,6 +471,11 @@ internal object CbxReportHub {
             when (outcome) {
                 is CbxReportOutcome.Accepted -> queue.removeAll { it.id in outcome.remove }
                 is CbxReportOutcome.DropBatch -> queue.removeAll { it.id in ids }
+                // Split instead of dropping; only a single event that is still too big is lost.
+                is CbxReportOutcome.TooLarge -> when (val smaller = cbxReportSmallerBatchAfterTooLarge(ids.size)) {
+                    null -> queue.removeAll { it.id in ids }
+                    else -> maxEventsPerPost = smaller
+                }
                 is CbxReportOutcome.Disabled, is CbxReportOutcome.StopSession -> queue.clear()
                 is CbxReportOutcome.Retry -> Unit
             }
@@ -465,6 +486,7 @@ internal object CbxReportHub {
             is CbxReportOutcome.Disabled -> "NONAKTIF"
             is CbxReportOutcome.Retry -> outcome.code.ifBlank { "HTTP $status" }
             is CbxReportOutcome.DropBatch -> outcome.code.ifBlank { "HTTP $status" }
+            is CbxReportOutcome.TooLarge -> "${outcome.code} (max $maxEventsPerPost)"
             is CbxReportOutcome.StopSession -> outcome.code
         }
         saveStatus(label, queueSize())
@@ -477,6 +499,14 @@ internal object CbxReportHub {
             return
         }
         withTimeoutOrNull(millis) { wake.receive() }
+    }
+
+    /**
+     * Offline backoff that ends as soon as the exam screen sees the network back (contract: send
+     * when the connection returns). New events alone do not end it: they would only fail again.
+     */
+    private suspend fun waitForNetwork(millis: Long) {
+        withTimeoutOrNull(millis) { onlineWake.receive() }
     }
 
     // ---- HTTP ----

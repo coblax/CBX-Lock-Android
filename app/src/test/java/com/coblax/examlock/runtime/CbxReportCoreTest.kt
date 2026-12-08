@@ -154,11 +154,92 @@ class CbxReportCoreTest {
         assertTrue(parseCbxReportResponse(403, """{"code":"BUKAN_SISWA"}""", emptySet()) is CbxReportOutcome.StopSession)
         assertTrue(parseCbxReportResponse(403, """{"code":"MODE_LIHAT"}""", emptySet()) is CbxReportOutcome.StopSession)
         assertTrue(parseCbxReportResponse(400, """{"code":"FORMAT"}""", emptySet()) is CbxReportOutcome.DropBatch)
-        assertTrue(parseCbxReportResponse(413, null, emptySet()) is CbxReportOutcome.DropBatch)
+        assertTrue(parseCbxReportResponse(413, null, emptySet()) is CbxReportOutcome.TooLarge)
+        assertTrue(parseCbxReportResponse(400, """{"code":"BESAR"}""", emptySet()) is CbxReportOutcome.TooLarge)
         assertEquals("SESI", (parseCbxReportResponse(401, """{"code":"SESI"}""", emptySet()) as CbxReportOutcome.Retry).code)
         assertEquals(120_000L, (parseCbxReportResponse(403, """{"code":"BUKAN_LOCK"}""", emptySet()) as CbxReportOutcome.Retry).retryAfterMillis)
-        assertEquals(5_000L, (parseCbxReportResponse(429, """{"code":"LAMBAT","cobaLagiDetik":5}""", emptySet()) as CbxReportOutcome.Retry).retryAfterMillis)
-        assertTrue(parseCbxReportResponse(503, "<html>", emptySet()) is CbxReportOutcome.Retry)
+        val slow = parseCbxReportResponse(429, """{"code":"LAMBAT","cobaLagiDetik":5}""", emptySet()) as CbxReportOutcome.Retry
+        assertEquals(5_000L, slow.retryAfterMillis)
+        assertFalse(slow.busy)
+        assertTrue((parseCbxReportResponse(503, "<html>", emptySet()) as CbxReportOutcome.Retry).busy)
+        assertTrue((parseCbxReportResponse(503, """{"code":"SIBUK","cobaLagiDetik":30}""", emptySet()) as CbxReportOutcome.Retry).busy)
+    }
+
+    @Test
+    fun busyServerBacksOffThirtySixtyThenTwoMinutes() {
+        assertEquals(30_000L, cbxReportBusyRetryMillis(1, 30_000L))
+        assertEquals(60_000L, cbxReportBusyRetryMillis(2, 30_000L))
+        assertEquals(120_000L, cbxReportBusyRetryMillis(3, 30_000L))
+        assertEquals(120_000L, cbxReportBusyRetryMillis(9, null))
+        // A longer server hint always wins.
+        assertEquals(300_000L, cbxReportBusyRetryMillis(1, 300_000L))
+    }
+
+    @Test
+    fun tooLargeBatchIsHalvedUntilOneEventIsLeft() {
+        assertEquals(25, cbxReportSmallerBatchAfterTooLarge(50))
+        assertEquals(1, cbxReportSmallerBatchAfterTooLarge(2))
+        assertNull(cbxReportSmallerBatchAfterTooLarge(1))
+    }
+
+    @Test
+    fun batchFollowsServerLimitsButNeverExceedsContract() {
+        val events = (1..80).map { event("s1-$it") }
+        assertEquals(10, cbxReportBatch(events, 1L, device, null, maxEvents = 10).size)
+        assertEquals(50, cbxReportBatch(events, 1L, device, null, maxEvents = 500).size)
+        // One oversized event is still sent alone, so a 413 can drop it instead of looping.
+        val huge = listOf(CbxReportEvent("s1-1", "lainnya", "info", 1L, "s1", null, null, mapOf("k" to "x".repeat(9_000))))
+        assertEquals(1, cbxReportBatch(huge, 1L, device, null, maxBytes = 4 * 1024).size)
+        val bodySize = { b: List<CbxReportEvent> -> buildCbxReportBody(1L, device, null, b).toByteArray(StandardCharsets.UTF_8).size }
+        val medium = (1..30).map { CbxReportEvent("s1-$it", "lainnya", "info", 1L, "s1", null, null, mapOf("k" to "x".repeat(300))) }
+        val limited = cbxReportBatch(medium, 1L, device, null, maxBytes = 4 * 1024)
+        assertTrue(limited.size in 1 until 30)
+        assertTrue(bodySize(limited) <= 4 * 1024)
+    }
+
+    @Test
+    fun discoveryReadsServerBatchLimits() {
+        val d = parseCbxReportDiscovery(200, """{"ok":true,"v":1,"maksKejadian":20,"maksByte":32768}""")!!
+        assertEquals(20, d.maxEvents)
+        assertEquals(32_768, d.maxBytes)
+        val capped = parseCbxReportDiscovery(200, """{"ok":true,"v":1,"maksKejadian":500,"maksByte":1048576}""")!!
+        assertEquals(50, capped.maxEvents)
+        assertEquals(CbxReportMaxBytes, capped.maxBytes)
+        val junk = parseCbxReportDiscovery(200, """{"ok":true,"v":1,"maksKejadian":0,"maksByte":100}""")!!
+        assertEquals(50, junk.maxEvents)
+        assertEquals(CbxReportMaxBytes, junk.maxBytes)
+        val absent = parseCbxReportDiscovery(200, """{"ok":true,"v":1}""")!!
+        assertEquals(50, absent.maxEvents)
+        assertEquals(CbxReportMaxBytes, absent.maxBytes)
+    }
+
+    @Test
+    fun onlyNetworkRecoveryWakesTheOfflineWait() {
+        assertTrue(cbxReportIsBackOnline("NETWORK_OFFLINE_RECOVERED"))
+        assertFalse(cbxReportIsBackOnline("NETWORK_OFFLINE_STARTED"))
+        assertFalse(cbxReportIsBackOnline("APP_SWITCH_DETECTED"))
+    }
+
+    @Test
+    fun cloneContainerIsReportedAsCloneAppWithItsEvidence() {
+        val emulatorDetails = "fingerprint=generic/sdk_gphone64:14/x | model=sdk_gphone64_x86_64 | ro.kernel.qemu=1 | no_battery"
+        val emulator = buildCbxReportEvent("VIRTUAL_ENVIRONMENT_DETECTED", emulatorDetails, DiagnosticEventLevel.SECURITY, "s1", 1, 5L, null, sendAll = false)!!
+        assertEquals("emulator", emulator.kind)
+        assertEquals("sdk_gphone64_x86_64", emulator.detail["model"])
+        assertEquals("1", emulator.detail["ro_kernel_qemu"])
+        assertEquals("generic/sdk_gphone64:14/x", emulator.detail["fingerprint"])
+        assertEquals("no_battery", emulator.detail["catatan"])
+
+        val clone = buildCbxReportEvent(
+            "VIRTUAL_ENVIRONMENT_DETECTED",
+            "virtual_container=process:com.lbe.parallel:p0 | clone_app_installed_info=com.lbe.parallel.intl",
+            DiagnosticEventLevel.SECURITY, "s1", 2, 5L, null, sendAll = false
+        )!!
+        assertEquals("aplikasi_kloning", clone.kind)
+        assertEquals("berat", clone.level)
+        assertEquals("com.lbe.parallel.intl", clone.detail["clone_app_installed_info"])
+        // Only an installed clone app (not running inside it) stays an emulator report.
+        assertEquals("emulator", cbxReportKindFor("VIRTUAL_ENVIRONMENT_DETECTED", "clone_app_installed_info=com.lbe.parallel.intl"))
     }
 
     @Test

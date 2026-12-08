@@ -57,6 +57,16 @@ internal fun cbxReportRetryMillis(failures: Int, networkError: Boolean): Long {
     return steps[(failures - 1).coerceIn(0, steps.size - 1)]
 }
 
+/**
+ * 503 SIBUK (and other 5xx answers to a POST): the server's `cobaLagiDetik`, then the contract's
+ * 30 -> 60 -> 120 s backoff, so a busy server is not asked by a whole class every 30 s.
+ */
+internal fun cbxReportBusyRetryMillis(failures: Int, serverRetryMillis: Long?): Long =
+    maxOf(serverRetryMillis ?: 0L, cbxReportRetryMillis(failures, networkError = true))
+
+/** Diagnostic codes that mean the network is back: the send loop stops waiting and sends at once. */
+internal fun cbxReportIsBackOnline(code: String): Boolean = code == "NETWORK_OFFLINE_RECOVERED"
+
 /** One event as the server stores it. `t` is the phone clock (epoch ms); the server corrects drift. */
 internal data class CbxReportEvent(
     val id: String,
@@ -136,6 +146,17 @@ private val ExactKinds: Map<String, String> = mapOf(
     CbxReportBypassedConditionCode to "kondisi_bypass"
 )
 
+private const val VirtualEnvironmentCode = "VIRTUAL_ENVIRONMENT_DETECTED"
+private const val CloneContainerIndicator = "virtual_container"
+
+/**
+ * Kind for one event. CBX Lock running inside a clone / virtual-space app is reported with the
+ * same code as an emulator; its `virtual_container` evidence makes it `aplikasi_kloning`.
+ */
+internal fun cbxReportKindFor(code: String, details: String): String? =
+    if (code == VirtualEnvironmentCode && CloneContainerIndicator in details) "aplikasi_kloning"
+    else cbxReportKindFor(code)
+
 internal fun cbxReportKindFor(code: String): String? {
     ExactKinds[code]?.let { return it }
     return when {
@@ -155,7 +176,7 @@ internal fun cbxReportLevelFor(kind: String?, level: DiagnosticEventLevel): Stri
 
 private val SevereKinds = setOf(
     "sematan_lepas", "pindah_aplikasi", "overlay", "layar_terbagi", "rekam_layar", "mirroring",
-    "lokasi_palsu", "luar_area", "root", "emulator", "integritas"
+    "lokasi_palsu", "luar_area", "root", "emulator", "aplikasi_kloning", "integritas"
 )
 
 /**
@@ -301,7 +322,7 @@ internal fun buildCbxReportEvent(
     pesertaId: Int?,
     sendAll: Boolean
 ): CbxReportEvent? {
-    val kind = cbxReportKindFor(code)
+    val kind = cbxReportKindFor(code, details)
     if (kind == null && !sendAll) return null
     return CbxReportEvent(
         id = "$session-$sequence",
@@ -367,16 +388,22 @@ internal fun buildCbxReportBody(
     put("kejadian", JSONArray().apply { events.forEach { put(it.toJson()) } })
 }.toString()
 
-/** Largest prefix of the queue that fits one POST (50 events, 64 KB with room for the envelope). */
+/**
+ * Largest prefix of the queue that fits one POST: at most [maxEvents] events and [maxBytes]
+ * (50 and 64 KB by contract, lower when the server's GET or a 413 says so).
+ */
 internal fun cbxReportBatch(
     queue: List<CbxReportEvent>,
     sentAtMillis: Long,
     device: CbxReportDevice,
-    heartbeat: CbxReportHeartbeat?
+    heartbeat: CbxReportHeartbeat?,
+    maxEvents: Int = CbxReportMaxEventsPerPost,
+    maxBytes: Int = CbxReportMaxBytes
 ): List<CbxReportEvent> {
-    var batch = queue.take(CbxReportMaxEventsPerPost)
-    while (batch.isNotEmpty() &&
-        buildCbxReportBody(sentAtMillis, device, heartbeat, batch).toByteArray(StandardCharsets.UTF_8).size > CbxReportMaxBytes
+    var batch = queue.take(maxEvents.coerceIn(1, CbxReportMaxEventsPerPost))
+    val byteLimit = maxBytes.coerceAtMost(CbxReportMaxBytes)
+    while (batch.size > 1 &&
+        buildCbxReportBody(sentAtMillis, device, heartbeat, batch).toByteArray(StandardCharsets.UTF_8).size > byteLimit
     ) {
         batch = batch.dropLast(maxOf(1, batch.size / 4))
     }
@@ -389,10 +416,15 @@ internal sealed interface CbxReportOutcome {
     data class Accepted(val remove: Set<String>, val heartbeatSeconds: Int, val sendAll: Boolean) : CbxReportOutcome
     /** Admin switched reports off (or the server is too old): drop the queue, ask again later. */
     data class Disabled(val retryAfterMillis: Long) : CbxReportOutcome
-    /** Keep the queue and try again later (no login yet, rate limit, server busy, network). */
-    data class Retry(val retryAfterMillis: Long, val code: String) : CbxReportOutcome
+    /**
+     * Keep the queue and try again later (no login yet, rate limit, server busy, network).
+     * [busy] (503 SIBUK, 5xx): the wait grows 30 -> 60 -> 120 s with each busy answer in a row.
+     */
+    data class Retry(val retryAfterMillis: Long, val code: String, val busy: Boolean = false) : CbxReportOutcome
     /** The body was rejected as malformed: drop this batch only (an app bug; keep sending the rest). */
     data class DropBatch(val code: String) : CbxReportOutcome
+    /** 413 BESAR: send smaller batches; a single event that is still too big is dropped. */
+    data class TooLarge(val code: String) : CbxReportOutcome
     /** Not for this session (staff account, admin view-as): stop sending until the next session. */
     data class StopSession(val code: String) : CbxReportOutcome
 }
@@ -416,17 +448,33 @@ internal fun parseCbxReportResponse(httpStatus: Int, body: String?, batchIds: Se
         httpStatus == 404 -> CbxReportOutcome.Disabled(CbxReportDisabledRecheckMillis * 6)
         code == "NONAKTIF" -> CbxReportOutcome.Disabled(retryMs ?: CbxReportDisabledRecheckMillis)
         code == "BUKAN_SISWA" || code == "MODE_LIHAT" -> CbxReportOutcome.StopSession(code)
+        code == "BESAR" || httpStatus == 413 -> CbxReportOutcome.TooLarge(code.ifEmpty { "HTTP_413" })
         code == "FORMAT" || httpStatus == 400 || httpStatus == 415 -> CbxReportOutcome.DropBatch(code.ifEmpty { "HTTP_$httpStatus" })
-        code == "BESAR" || httpStatus == 413 -> CbxReportOutcome.DropBatch(code.ifEmpty { "HTTP_413" })
         code == "SESI" || httpStatus == 401 -> CbxReportOutcome.Retry(retryMs ?: 30_000L, "SESI")
         code == "BUKAN_LOCK" -> CbxReportOutcome.Retry(retryMs ?: 120_000L, code)
         code == "LAMBAT" || httpStatus == 429 -> CbxReportOutcome.Retry(retryMs ?: 10_000L, code.ifEmpty { "LAMBAT" })
+        code == "SIBUK" || httpStatus >= 500 ->
+            CbxReportOutcome.Retry(retryMs ?: 30_000L, code.ifEmpty { "HTTP_$httpStatus" }, busy = true)
         else -> CbxReportOutcome.Retry(retryMs ?: 30_000L, code.ifEmpty { "HTTP_$httpStatus" })
     }
 }
 
+/**
+ * Batch size after a 413: half of the batch that was refused (at least 1), or null when that
+ * batch was already a single event, which cannot be split and is dropped instead.
+ */
+internal fun cbxReportSmallerBatchAfterTooLarge(refusedBatchSize: Int): Int? =
+    if (refusedBatchSize <= 1) null else (refusedBatchSize / 2).coerceAtLeast(1)
+
 /** GET discovery: (enabled, heartbeatSeconds, sendAll), or null when the server has no report API. */
-internal data class CbxReportDiscovery(val enabled: Boolean, val heartbeatSeconds: Int, val sendAll: Boolean)
+internal data class CbxReportDiscovery(
+    val enabled: Boolean,
+    val heartbeatSeconds: Int,
+    val sendAll: Boolean,
+    /** Server's `maksKejadian` / `maksByte`, never above the contract's 50 events / 64 KB. */
+    val maxEvents: Int = CbxReportMaxEventsPerPost,
+    val maxBytes: Int = CbxReportMaxBytes
+)
 
 internal fun parseCbxReportDiscovery(httpStatus: Int, body: String?): CbxReportDiscovery? {
     if (httpStatus != 200) return null
@@ -435,7 +483,12 @@ internal fun parseCbxReportDiscovery(httpStatus: Int, body: String?): CbxReportD
     return CbxReportDiscovery(
         enabled = json.optBoolean("aktif", true),
         heartbeatSeconds = json.optInt("detakDetik", CbxReportDefaultHeartbeatSeconds).coerceIn(15, 600),
-        sendAll = json.optBoolean("semuaKejadian", false)
+        sendAll = json.optBoolean("semuaKejadian", false),
+        maxEvents = json.optInt("maksKejadian", CbxReportMaxEventsPerPost)
+            .takeIf { it > 0 }?.coerceAtMost(CbxReportMaxEventsPerPost) ?: CbxReportMaxEventsPerPost,
+        // Below 4 KB is not a real limit (one event with its envelope is about 1 KB): ignore it.
+        maxBytes = json.optInt("maksByte", CbxReportMaxBytes)
+            .takeIf { it >= 4 * 1024 }?.coerceAtMost(CbxReportMaxBytes) ?: CbxReportMaxBytes
     )
 }
 

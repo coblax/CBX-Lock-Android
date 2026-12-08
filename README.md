@@ -132,6 +132,8 @@ Selama sesi ujian, CBX Lock mengirim kejadian ujian (pindah aplikasi, sematan le
 - Detail disaring sebelum dikirim: tanpa isi clipboard, koordinat GPS, SSID/BSSID Wi-Fi, host/URL, atau teks ketikan. ID perangkat = UUID acak per instalasi.
 - Saat Android memberi sinyal pengguna meninggalkan CBX, laporan menyimpan pemicu awal dan waktu deteksi. Layar yang sempat tersembunyi tanpa bukti penyebab dicatat sebagai interupsi layar, sedangkan sematan yang lepas tetap tercatat terpisah. Kembali ke CBX saat alarm yang sama menunggu tanggapan tidak menambah kejadian App Switch baru.
 - Antrean di HP (maks. 500 kejadian, 48 jam), dikirim ulang tanpa dobel. Server lama tanpa API ini (404) = tidak ada yang dikirim. Gagal kirim tidak pernah mengganggu ujian atau tampil ke siswa.
+- Saat offline, antrean langsung dikirim begitu jaringan HP tersambung lagi (tanpa menunggu jeda coba ulang). Server sibuk (503 `SIBUK`/5xx): jeda 30, 60, lalu 120 detik, atau `cobaLagiDetik` server bila lebih lama. Kiriman terlalu besar (413 `BESAR`): kiriman dibagi dua sampai diterima; hanya satu kejadian yang tetap terlalu besar yang dibuang. Batas `maksKejadian`/`maksByte` dari server dipatuhi (tidak pernah di atas 50 kejadian / 64 KB).
+- Emulator dan aplikasi kloning dibedakan: berjalan di dalam aplikasi kloning/ruang virtual dilaporkan `aplikasi_kloning`, selain itu `emulator`; bukti deteksinya ikut terkirim (model, fingerprint, properti QEMU, dll.).
 - `Secret Admin` → `Browser ujian & aplikasi` → `Kirim laporan ke server ujian` (bawaan menyala) beserta jawaban server terakhir.
 
 ## Diagnostik Telegram

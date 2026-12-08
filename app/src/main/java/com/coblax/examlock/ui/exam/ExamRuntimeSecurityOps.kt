@@ -235,7 +235,8 @@ internal fun applyExamRuntimeVirtualEnvironmentDiagnostics(
     ) {
         callbacks.recordAction(
             "VIRTUAL_ENVIRONMENT_DETECTED",
-            diagnostics.indicators.joinToString().ifBlank { "-" },
+            // key=value pairs so the CBX report keeps the evidence ("model:x" -> "model=x").
+            diagnostics.indicators.joinToString(" | ") { it.replaceFirst(':', '=') }.ifBlank { "-" },
             DiagnosticEventLevel.SECURITY
         )
         callbacks.setSecurityIssueDialogTitle(localized(uiLanguage, "Virtual Environment Detected", "Virtual Environment Terdeteksi"))
